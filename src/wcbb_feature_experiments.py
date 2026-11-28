@@ -356,11 +356,22 @@ def first_predictions(frame, model, threshold):
 
 
 def intervals(fixed, names, repetitions):
+    fixed = fixed.reset_index(drop=True)
     y = fixed.home_win.to_numpy()
     columns = ["accuracy", "brier", "log_loss"]
     scoring = pd.DataFrame({f"{name}|{metric}": values
                             for name in names for metric, values in zip(columns, individual_scores(y, fixed[name].to_numpy()))})
-    by_game = scoring.groupby([fixed.season, fixed.game_id], sort=True).mean()
+    by_game = scoring.groupby(
+        [
+            fixed["season"].to_numpy(),
+            fixed["game_id"].to_numpy(),
+        ],
+        sort=True,
+    ).mean()
+    by_game.index.names = ["season", "game_id"]
+    assert len(by_game) == fixed["game_id"].nunique(), (
+        "Bootstrap game count mismatch"
+    )
     values = by_game.to_numpy()
     index = {name: i for i, name in enumerate(by_game.columns)}
     rng = np.random.default_rng(SEED)
