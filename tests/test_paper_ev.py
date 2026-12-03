@@ -141,3 +141,36 @@ def test_csv_export_contains_full_settlement_audit(tmp_path):
     assert "opportunity_key" in csv_text.splitlines()[0]
     assert "clob:token-one" in csv_text
     assert ",win," in csv_text
+
+
+def test_passwordless_paper_access_only_with_explicit_local_optin(monkeypatch):
+    monkeypatch.setenv("PG_PAPER_EV_NO_AUTH", "1")
+    monkeypatch.delenv("PG_PAPER_EV_TOKEN", raising=False)
+    paper_ev.require_access("127.0.0.1", "", host="127.0.0.1:8000",
+                            origin="http://127.0.0.1:8000",
+                            fetch_site="same-origin")
+    # Uvicorn may see the remote tailnet peer's address through a proxy header.
+    paper_ev.require_access("100.82.2.10", "", host="hp-laptop.example.ts.net",
+                            origin="https://hp-laptop.example.ts.net",
+                            fetch_site="same-origin")
+    with pytest.raises(paper_ev.PaperError, match="only configured"):
+        paper_ev.require_access("198.51.100.5", "", host="untrusted-public.example",
+                                fetch_site="same-origin")
+    with pytest.raises(paper_ev.PaperError, match="Cross-origin"):
+        paper_ev.require_access("127.0.0.1", "", host="hp-laptop.example.ts.net",
+                                origin="https://malicious.example", fetch_site="same-origin")
+    with pytest.raises(paper_ev.PaperError, match="Cross-site"):
+        paper_ev.require_access("127.0.0.1", "", host="127.0.0.1:8000",
+                                fetch_site="cross-site")
+    with pytest.raises(paper_ev.PaperError, match="requires HTTPS"):
+        paper_ev.require_access("127.0.0.1", "", host="hp-laptop.example.ts.net",
+                                origin="http://hp-laptop.example.ts.net",
+                                fetch_site="same-origin")
+
+
+def test_passwordless_mode_is_off_by_default(monkeypatch):
+    monkeypatch.delenv("PG_PAPER_EV_NO_AUTH", raising=False)
+    monkeypatch.delenv("PG_PAPER_EV_TOKEN", raising=False)
+    monkeypatch.delenv("PG_PAPER_EV_ALLOW_LOCAL", raising=False)
+    with pytest.raises(paper_ev.PaperError, match="Set PG_PAPER_EV_TOKEN"):
+        paper_ev.require_access("127.0.0.1", "", host="127.0.0.1:8000")
