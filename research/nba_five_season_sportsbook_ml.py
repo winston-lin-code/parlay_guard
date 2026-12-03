@@ -27,7 +27,7 @@ def fetch(url):
  return list(csv.DictReader(io.StringIO(raw.decode("utf-8-sig"))))
 
 def season(d):
- y=d.year if d.month>=7 else d.year-1
+ y=d.year if d.month>=10 else d.year-1
  return f"{y}-{(y+1)%100:02d}"
 
 def decimal(american):
@@ -156,6 +156,8 @@ def main():
  signals,counts=make_signals(games)
  print("RAW_RECORDS",len(raw),"VALID_GAMES",len(games),"EXCLUDED",dict(excluded),flush=True)
  coverage=[{"season":yr,"games":counts[yr,"all_games"],
+            "earliest_game":str(min((r["date"] for r in games if r["season"]==yr),default="")),
+            "latest_game":str(max((r["date"] for r in games if r["season"]==yr),default="")),
             "priced":counts[yr,"priced_games"],
             "distinct_positive_ev_ml":sum(1 for date,slate in signals.items()
                     for r in slate if r["season"]==yr)} for yr in YEARS]
