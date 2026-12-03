@@ -5,8 +5,10 @@ There is intentionally no real-money execution API or exchange credential access
 """
 from __future__ import annotations
 
+import csv
 import hmac
 import math
+from io import StringIO
 from contextlib import contextmanager
 import os
 import sqlite3
@@ -304,3 +306,21 @@ def settle(trade_id, outcome, path=None, now=None):
         db.execute("""UPDATE trades SET status=?, payout=?, realized_pnl=?, settled_utc=?
                       WHERE id=? AND status='open'""", (outcome, payout, pnl, now.isoformat(), trade_id))
     return {"trade_id": trade_id, "status": outcome, "payout": payout, "realized_pnl": pnl}
+
+
+def history_csv(path=None):
+    """Export every paper trade, including status, modeled quote and settlement."""
+    with connect(path) as db:
+        rows = _rows(db)
+    fields = [
+        "id", "opened_utc", "settled_utc", "source", "event", "sport", "league",
+        "title", "market", "market_type", "side", "phase", "quote_utc",
+        "probability", "screened_probability", "price", "ev", "stake",
+        "kelly_fraction", "cap_label", "status", "payout", "realized_pnl",
+        "opportunity_key",
+    ]
+    output = StringIO()
+    writer = csv.DictWriter(output, fieldnames=fields, extrasaction="ignore")
+    writer.writeheader()
+    writer.writerows(rows)
+    return output.getvalue()
