@@ -9,6 +9,7 @@ on:
       - tests/test_paper_ev.py
       - tests/test_paper_strategies.py
       - research/independent_nba_source_audit.py
+      - research/nba_five_season_sportsbook_ml.py
       - .github/workflows/paper-ev-tests.yml
   pull_request:
     paths:
@@ -39,3 +40,12 @@ jobs:
 
       - name: Audit actual publicly downloadable NBA odds and prop samples
         run: python research/independent_nba_source_audit.py
+      - name: Run 5-season NBA sportsbook moneyline research (never Polymarket)
+        run: python research/nba_five_season_sportsbook_ml.py
+      - name: Save reproducible five-season research tables
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nba-five-season-sportsbook-research
+          path: research/out/nba5/
+          if-no-files-found: ignore
