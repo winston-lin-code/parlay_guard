@@ -1,0 +1,31 @@
+name: Windows self-host scripts
+on:
+  push:
+    paths:
+      - scripts/windows/**
+      - .github/workflows/windows-self-host.yml
+  pull_request:
+    paths:
+      - scripts/windows/**
+      - .github/workflows/windows-self-host.yml
+
+jobs:
+  parse-powershell:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Windows PowerShell script syntax
+        shell: powershell
+        run: |
+          $scripts = Get-ChildItem -Path scripts/windows -Filter '*.ps1'
+          if (-not $scripts) { throw 'No scripts to validate' }
+          foreach ($script in $scripts) {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error $_.Message }
+              throw "PowerShell syntax error in $($script.Name)"
+            }
+            Write-Host "Parsed $($script.Name)"
+          }
