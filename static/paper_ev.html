@@ -20,6 +20,13 @@ input[type="search"]{min-width:180px}.btn{background:#314a42;white-space:nowrap}
 th,td{padding:11px 9px;border-bottom:1px solid var(--line);vertical-align:middle}td{font-size:.9rem}.secondary{display:block;color:var(--muted);font-size:.76rem}
 .positive{color:var(--green)}.negative{color:var(--red)}.empty{color:var(--muted);padding:26px 4px}
 .status{min-height:22px;color:var(--muted);font-size:.88rem}
+[hidden]{display:none !important}
+.strategy-tabs{display:flex;overflow-x:auto;gap:7px;margin:15px 0;padding:7px 2px;scrollbar-width:thin}
+.strategy-tabs button{white-space:nowrap;border:1px solid var(--line);padding:9px 12px;border-radius:9px;background:#18282b;color:var(--text)}
+.strategy-tabs button[aria-selected="true"]{background:var(--green);color:#10251b;font-weight:750}
+.strategy-head{display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.stats-table tr.selected-row{background:#18372d}
+
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--green);outline-offset:2px}
 @media(max-width:620px){main{padding-inline:12px}.panel{padding:12px}.controls{gap:7px}.field{flex:1 1 140px}}
 </style>
@@ -32,6 +39,13 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 <span class="pill">NO REAL ORDERS</span>
 </header>
 <p class="status" id="status" role="status">Loading current quotes and paper history…</p>
+<div class="controls">
+<div class="field"><label for="key">Private paper access key</label><input id="key" type="password" autocomplete="off" placeholder="Enter key to unlock histories"></div>
+<div class="field"><label>&nbsp;</label><button type="button" class="btn" id="unlock">Unlock / refresh</button></div>
+</div>
+<div class="strategy-tabs" id="strategy-tabs" role="tablist" aria-label="Paper trading strategy tabs"></div>
+<div id="manual-content" role="tabpanel">
+
 <section class="panel" aria-label="Paper bankroll">
 <h2>Paper bankroll</h2>
 <div class="metrics" id="stats"></div>
@@ -48,7 +62,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 <div class="controls">
 <div class="field"><label for="min-ev">Paper trade EV floor</label><select id="min-ev"><option value="0">Any positive EV</option><option value="5">+5% or more</option></select></div>
 <div class="field"><label for="cap">Quarter-Kelly maximum</label><select id="cap"><option value="1">1% per trade</option><option selected value="2">2% per trade</option><option value="5">5% per trade</option><option value="none">Uncapped</option></select></div>
-<div class="field"><label for="key">Remote paper access key</label><input id="key" type="password" autocomplete="off" placeholder="If configured"></div>
+
 <div class="field"><label>&nbsp;</label><button class="btn" id="refresh" type="button">Refresh now</button></div>
 </div>
 <p class="muted">Quarter-Kelly uses model probability minus 5 percentage points. A 5% daily new-stake limit and observed quote-size limits also apply, even when Kelly is uncapped. Only fresh quotes appear. International CLOB prices are based on sampled $10 book depth, not guaranteed fills.</p>
@@ -69,10 +83,34 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 <tbody id="history"><tr><td colspan="8" class="empty">No paper history yet.</td></tr></tbody></table></div>
 <p class="muted">WCBB Anytime has a separate automatic paper ledger; its performance is available in the Live Scanner and is not double-counted here.</p>
 </section>
+</div>
+<section class="panel" id="strategy-content" role="tabpanel" hidden>
+<div class="strategy-head"><div><h2 id="strategy-name">Strategy experiment</h2><p class="muted" id="strategy-description"></p></div>
+<div class="controls"><button type="button" id="auto-toggle" class="btn">Pause auto paper entries</button><button type="button" id="strategy-export" class="btn">Export all strategy trades CSV</button></div></div>
+<p class="muted" id="auto-status"></p>
+<div class="metrics" id="strategy-metrics"></div>
+<p class="muted">Each strategy begins with an independent $100 virtual bankroll. Comparisons use screened probability (after a 5-point haircut) and quote-estimated costs. Settled ROI is realized P&amp;L divided by nonvoid settled stakes; open positions are held at cost. All auto-paper strategies share a 5% daily new-stake limit, 20% open-exposure limit, and quote-depth checks.</p>
+<h2>All strategy results</h2>
+<div class="table-wrap"><table class="stats-table"><thead><tr><th>Strategy</th><th>Trades</th><th>Open</th><th>Realized P&amp;L</th><th>Bankroll return</th><th>Settled ROI</th><th>Max settled DD</th></tr></thead><tbody id="strategy-comparison"></tbody></table></div>
+<h2>Results by sport</h2>
+<div class="table-wrap"><table><thead><tr><th>League</th><th>Trades</th><th>Settled</th><th>Net P&amp;L</th><th>Settled ROI</th></tr></thead><tbody id="strategy-sports"></tbody></table></div>
+<h2>Auto-paper trade history</h2>
+<p class="muted">Choose Win, Loss, Void or Half only after verifying market resolution. Confirming one exact selection settles its copies across all strategy wallets. No real wagers are created.</p>
+<div class="table-wrap"><table><thead><tr><th>Opened</th><th>League · market</th><th>Side</th><th>Confidence</th><th>EV</th><th>Tier</th><th>Stake</th><th>Status</th><th>P&amp;L</th><th>Settle</th></tr></thead><tbody id="strategy-history"></tbody></table></div>
+</section>
 </main>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
+const STRATEGY_TABS=[
+ ['manual','Original · manual'],['all_flat','All +EV · $2 flat'],['all_percent','All +EV · 1% bankroll'],
+ ['all_kelly_fixed','All +EV · Kelly fixed'],['all_kelly','All +EV · Kelly compound'],
+ ['ev5_kelly','EV ≥ 5% · Kelly'],['ev10_kelly','EV ≥ 10% · Kelly'],
+ ['high_both','High confidence + EV'],['tiers_fixed','Confidence × EV · fixed'],
+ ['tiers_compound','Confidence × EV · compound'],['tiers_kelly','Confidence × EV · Kelly']
+];
+let activeStrategy='manual', strategyData=null;
+
 const money=n=>Number.isFinite(Number(n))?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(Number(n)):'—';
 const pct=n=>Number.isFinite(Number(n))?(100*Number(n)).toFixed(1)+'%':'—';
 const when=x=>x?new Date(x).toLocaleString(undefined,{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'}):'—';
@@ -173,5 +211,142 @@ $('export').addEventListener('click',async()=>{
    $('status').textContent='Full paper history CSV exported.';
  }catch(error){$('status').textContent=error.message;}
 });
-load();setInterval(()=>{if(!busy)load(true);},12000);
+
+function selectStrategy(id){
+ if(busy)return;
+ activeStrategy=id;
+ $('manual-content').hidden=id!=='manual';
+ $('strategy-content').hidden=id==='manual';
+ for(const button of $('strategy-tabs').querySelectorAll('button')){
+   button.setAttribute('aria-selected',String(button.dataset.strategy===id));
+   button.tabIndex=button.dataset.strategy===id?0:-1;
+ }
+ if(id!=='manual')loadStrategy();
+}
+for(const [id,name] of STRATEGY_TABS){
+ const btn=el('button',name);
+ btn.type='button';btn.dataset.strategy=id;btn.setAttribute('role','tab');
+ btn.setAttribute('aria-selected',String(id==='manual'));
+ btn.addEventListener('click',()=>selectStrategy(id));
+ $('strategy-tabs').append(btn);
+}
+$('unlock').addEventListener('click',()=>load());
+function strategyMetric(label,value){return metric(label,value);}
+function paperStatRow(id,name,stats){
+ const tr=el('tr');
+ if(id===activeStrategy)tr.className='selected-row';
+ const title=el('td'),btn=el('button',name,'btn');
+ btn.type='button';btn.addEventListener('click',()=>selectStrategy(id));title.append(btn);
+ tr.append(title,el('td',stats.total_trades),el('td',stats.open),
+   el('td',money(stats.realized_pnl),stats.realized_pnl<0?'negative':'positive'),
+   el('td',pct(stats.bankroll_return)),
+   el('td',stats.settled_roi===null?'—':pct(stats.settled_roi)),
+   el('td',pct(stats.max_realized_drawdown)));
+ return tr;
+}
+function renderStrategy(){
+ if(!strategyData)return;
+ const entry=strategyData.strategies.find(s=>s.id===activeStrategy);
+ if(!entry)return;
+ const stats=strategyData.stats[activeStrategy];
+ $('strategy-name').textContent=entry.label;
+ $('strategy-description').textContent=entry.description;
+ const live=strategyData.autocapture_configured && strategyData.enabled;
+ $('auto-toggle').disabled=!strategyData.autocapture_configured;
+ $('auto-toggle').textContent=strategyData.enabled?'Pause automatic paper entries':'Resume automatic paper entries';
+ $('auto-status').textContent=(live?'Auto-paper recording is ON':strategyData.autocapture_configured?'Auto-paper recording paused':'Auto runner is OFF; enable PG_AUTO_PAPER_STRATEGIES=1 on the server')+
+   ' · Last scan '+when(strategyData.last_scan_utc)+
+   ' · Last snapshot '+strategyData.last_candidates+' qualifying quotes, '+strategyData.last_inserted+' simulated entries'+
+   (strategyData.last_error?' · Error: '+strategyData.last_error:'');
+ $('strategy-metrics').replaceChildren(
+   strategyMetric('Equity at cost',money(stats.equity_at_cost)),
+   strategyMetric('Available cash',money(stats.available_cash)),
+   strategyMetric('Open risk',money(stats.open_stake)),
+   strategyMetric('Realized P&L',money(stats.realized_pnl)),
+   strategyMetric('Bankroll return',pct(stats.bankroll_return)),
+   strategyMetric('Settled ROI',stats.settled_roi===null?'—':pct(stats.settled_roi)),
+   strategyMetric('Wins / losses / half',stats.wins+' / '+stats.losses+' / '+stats.halves),
+   strategyMetric('Open trades',stats.open),
+   strategyMetric('Max realized drawdown',pct(stats.max_realized_drawdown))
+ );
+ $('strategy-comparison').replaceChildren(...strategyData.strategies.map(s=>
+   paperStatRow(s.id,s.label,strategyData.stats[s.id])));
+ const sports=Object.entries(strategyData.by_sport);
+ $('strategy-sports').replaceChildren(...(sports.length?sports.map(([league,r])=>{
+   const tr=el('tr');
+   tr.append(el('td',league),el('td',r.trades),el('td',r.settled),
+     el('td',money(r.net_pnl),r.net_pnl<0?'negative':'positive'),
+     el('td',r.settled_roi===null?'—':pct(r.settled_roi)));
+   return tr;
+ }):[blank('No settled or open trades in this strategy yet.')]));
+ const rendered=strategyData.history.map(r=>{
+   const tr=el('tr'),game=el('td'),action=el('td');
+   game.append(el('strong',r.league),el('small',r.market,'secondary'));
+   if(r.status==='open')for(const outcome of ['win','loss','void','half']){
+     const b=el('button',outcome,'btn');b.type='button';b.style.marginRight='4px';b.disabled=busy;
+     b.addEventListener('click',()=>settleAuto(r,outcome));action.append(b);
+   }
+   tr.append(el('td',when(r.opened_utc)),game,el('td',r.side),
+    el('td',pct(r.screened_probability)),el('td','+'+pct(r.ev)),el('td',r.tier),
+    el('td',money(r.stake)),el('td',r.status),
+    el('td',r.realized_pnl===null?'Pending':money(r.realized_pnl),r.realized_pnl<0?'negative':'positive'),action);
+   return tr;
+ });
+ $('strategy-history').replaceChildren(...(rendered.length?rendered:[blank('No automatic paper trades have been captured for this strategy.')]));
+}
+async function loadStrategy(){
+ if(activeStrategy==='manual')return;
+ try{
+   const r=await fetch('/api/paper-ev/strategies?strategy='+encodeURIComponent(activeStrategy),
+     {cache:'no-store',headers:{'X-Paper-Key':$('key').value}});
+   const result=await r.json();
+   if(!r.ok)throw Error(result.detail||('HTTP '+r.status));
+   if(result.selected!==activeStrategy)return;
+   strategyData=result;renderStrategy();
+ }catch(error){
+   strategyData=null;
+   $('strategy-name').textContent='Private strategy history';
+   $('strategy-description').textContent='Enter the paper access key and click Unlock / refresh. '+error.message;
+   $('auto-status').textContent='';
+   $('strategy-metrics').replaceChildren();
+   $('strategy-comparison').replaceChildren();
+   $('strategy-sports').replaceChildren();
+   $('strategy-history').replaceChildren(blank('Strategy history is locked or unavailable.'));
+ }
+}
+async function settleAuto(r,outcome){
+ if(busy)return;
+ if(!confirm('Mark '+r.side+' as '+outcome.toUpperCase()+' across ALL strategies holding the same exact selection? Confirm the market result first.'))return;
+ busy=true;
+ try{
+   const result=await write('/api/paper-ev/strategies/'+r.id+'/settle',{outcome});
+   $('status').textContent='Settled '+result.settled_count+' independent strategy copies; total P&L '+money(result.total_realized_pnl);
+   await loadStrategy();
+ }catch(error){$('status').textContent=error.message;}
+ finally{busy=false;renderStrategy();}
+}
+$('auto-toggle').addEventListener('click',async()=>{
+ if(!strategyData||!strategyData.autocapture_configured||busy)return;
+ const enabled=!strategyData.enabled;
+ if(!confirm(enabled?'Resume automatic simulated entries?':'Pause all automatic simulated entries?'))return;
+ busy=true;
+ try{
+   await write('/api/paper-ev/strategies/settings',{enabled});
+   $('status').textContent=enabled?'Auto-paper entries resumed.':'Auto-paper entries paused.';
+   await loadStrategy();
+ }catch(error){$('status').textContent=error.message;}
+ finally{busy=false;renderStrategy();}
+});
+$('strategy-export').addEventListener('click',async()=>{
+ try{
+   const response=await fetch('/api/paper-ev/strategies/export.csv',
+     {cache:'no-store',headers:{'X-Paper-Key':$('key').value}});
+   if(!response.ok)throw Error('Access denied or CSV unavailable');
+   const blob=await response.blob(),url=URL.createObjectURL(blob);
+   const a=el('a');a.href=url;a.download='parlay_guard_auto_paper_strategies.csv';
+   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+ }catch(error){$('status').textContent=error.message;}
+});
+
+load();setInterval(()=>{if(!busy){load(true);if(activeStrategy!=='manual')loadStrategy();}},12000);
 </script></body></html>
