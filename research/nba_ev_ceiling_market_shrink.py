@@ -69,10 +69,10 @@ def choose(candidates,prob_min,ev_min,ev_cap,alpha):
    pblend=(1-alpha)*b["p_adjusted"]+alpha*b["market_no_vig"]
    ev=pblend*b["price"]-1
    if ev>0 and pblend+1e-12>=prob_min and ev+1e-12>=ev_min and ev<=ev_cap+1e-12:
-    accepted.append(dict(**b,
-                         p_adjusted=pblend,
-                         ev=ev,
-                         model_adjusted_p=b["p_adjusted"]))
+    accepted.append({**b,
+                         "p_adjusted":pblend,
+                         "ev":ev,
+                         "model_adjusted_p":b["p_adjusted"]})
   if accepted:
    out[date].append(max(accepted,key=lambda q:(q["ev"],q["selection"])))
  return out
