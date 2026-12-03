@@ -165,8 +165,8 @@ def tick(snapshot, path=None, now=None):
                            key=lambda r: (r["quote_utc"], r["key"]))
     inserted = 0
     with connect(path) as db:
-        init(db)
         db.execute("BEGIN IMMEDIATE")
+        init(db)
         setting = db.execute("SELECT enabled FROM auto_strategy_settings WHERE id=1").fetchone()
         if setting["enabled"]:
             for s in STRATEGIES:
@@ -238,8 +238,8 @@ def settle(selection_id, outcome, path=None, now=None):
         raise paper_ev.PaperError("Invalid outcome. Use win/loss/void/half.")
     now = now or datetime.now(timezone.utc)
     with connect(path) as db:
-        init(db)
         db.execute("BEGIN IMMEDIATE")
+        init(db)
         picked = db.execute("SELECT opportunity_key FROM auto_strategy_trades WHERE id=?",
                             (selection_id,)).fetchone()
         if not picked:
