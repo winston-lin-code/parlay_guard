@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from .inplay_scan import MAX_AGE, SCORING_MARKETS, scan_catalog, scan_opportunities, utc
@@ -24,7 +24,7 @@ from .halftime_paper import LEAGUES as HALFTIME_LEAGUES, screen_halftime
 from .tennis_live import ITF_LEAGUES, observe_first_set_break, tennis_projection
 from .tennis_wager import SCORE_MAX_AGE as ITF_SCORE_MAX_AGE, fresh as fresh_itf_score
 from .us_wager import BOOK_MAX_AGE
-from . import cs2_live_ev, pro_live_ev, wcbb_anytime
+from . import cs2_live_ev, pro_live_ev, wcbb_anytime, paper_ev
 from .pro_halftime_orders import LIVE_STAKE
 
 router = APIRouter()
@@ -398,3 +398,52 @@ def scanner_page():
 @router.get("/api/inplay/opportunities")
 def scanner_data():
     return JSONResponse(scanner.read(), headers={"Cache-Control": "no-store"})
+
+
+@router.get("/paper-ev", include_in_schema=False)
+def paper_ev_page():
+    return FileResponse(ROOT / "static" / "paper_ev.html",
+                        headers={"Cache-Control": "no-store"})
+
+
+@router.get("/api/paper-ev")
+def paper_ev_dashboard():
+    return JSONResponse(paper_ev.dashboard(scanner.read()),
+                        headers={"Cache-Control": "no-store"})
+
+
+@router.post("/api/paper-ev/trades")
+async def paper_ev_record(request: Request):
+    try:
+        paper_ev.require_write(request.client.host if request.client else "",
+                               request.headers.get("x-paper-key", ""))
+        if int(request.headers.get("content-length", "0")) > 4096:
+            raise paper_ev.PaperError("Request too large.")
+        payload = await request.json()
+        if not isinstance(payload, dict):
+            raise paper_ev.PaperError("Invalid paper order.")
+        result = paper_ev.record(scanner.read(), str(payload.get("key", "")),
+                                 str(payload.get("cap", "2")), payload.get("min_ev", 0))
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+    except paper_ev.PaperError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from None
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="Invalid paper order.") from None
+
+
+@router.post("/api/paper-ev/trades/{trade_id}/settle")
+async def paper_ev_settle(trade_id: int, request: Request):
+    try:
+        paper_ev.require_write(request.client.host if request.client else "",
+                               request.headers.get("x-paper-key", ""))
+        if int(request.headers.get("content-length", "0")) > 4096:
+            raise paper_ev.PaperError("Request too large.")
+        payload = await request.json()
+        if not isinstance(payload, dict):
+            raise paper_ev.PaperError("Invalid settlement.")
+        result = paper_ev.settle(trade_id, payload.get("outcome"))
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+    except paper_ev.PaperError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from None
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="Invalid paper settlement.") from None
