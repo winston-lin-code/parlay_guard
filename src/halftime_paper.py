@@ -19,11 +19,14 @@ from .halftime_basketball_model import HALF_PERIOD, load_models, win_probability
 from .nfl_inplay_model import forecast as nfl_forecast, load as load_nfl
 from .nfl_inplay_scan import NFL_SCOREBOARD
 from .predict_today import ET
+from .tennis_live import ITF_LEAGUES
 from .us_wager import BOOK_MAX_AGE, CENT, GATEWAY, ONE, SLUG, STANDARD_FEE, WagerError, contract_url, decimal, name, public, team_names
 
 PAPER_STAKE = Decimal("2")
 MIN_PROBABILITY = 0.60
 MIN_SCREENED_EV = 0.05
+WINDOW_SECONDS = 5 * 60
+QUARTER_SECONDS = {"NBA": 12 * 60, "NFL": 15 * 60}
 LEAGUES = ("NBA", "NFL", "CBB", "WCBB", "CFB", "WNBA")
 OTHER_SCOREBOARDS = {
     "CBB": (COLLEGE_LEAGUES["mbb"]["espn"], COLLEGE_LEAGUES["mbb"]["group"]),
@@ -47,14 +50,31 @@ def game_state(league, event):
     competition = competitions[0]
     status = competition.get("status") or event.get("status") or {}
     kind = status.get("type") or {}
+    if kind.get("state") != "in" or kind.get("completed"):
+        return None
     period = HALF_PERIOD.get(league, 2)
+    current_period, clock = status.get("period"), status.get("clock")
     detail = str(kind.get("shortDetail") or "")
-    halftime = kind.get("name") == "STATUS_HALFTIME" or re.fullmatch(r"(?:half\s*time|ht)", detail, re.I)
+    status_name = kind.get("name")
     break_label = r"end (?:of )?(?:h1|1st(?: half)?)" if period == 1 else r"end (?:of )?(?:q2|2nd(?: quarter)?)"
-    period_end = status.get("period") == period and (
-        kind.get("name") == "STATUS_END_PERIOD" or re.fullmatch(break_label, detail, re.I))
-    if (kind.get("state") != "in" or kind.get("completed") or status.get("clock") != 0
-            or not (period_end or (halftime and status.get("period") == period))):
+    halftime = status_name in ("STATUS_HALFTIME", "STATUS_END_PERIOD") or re.fullmatch(
+        rf"(?:half\s*time|ht|{break_label})", detail, re.I)
+    quarter_seconds = QUARTER_SECONDS.get(league)
+    remaining = None
+    if current_period == period and clock == 0 and halftime:
+        checkpoint = "Halftime"
+        if quarter_seconds:
+            remaining = 2 * quarter_seconds
+    elif (quarter_seconds is not None and status_name == "STATUS_IN_PROGRESS"
+          and type(clock) in (int, float)):
+        if current_period == 2 and 0 < clock <= WINDOW_SECONDS:
+            checkpoint = "Before halftime"
+        elif current_period == 3 and quarter_seconds - WINDOW_SECONDS <= clock <= quarter_seconds:
+            checkpoint = "After halftime"
+        else:
+            return None
+        remaining = (4 - current_period) * quarter_seconds + clock
+    else:
         return None
     sides = {side.get("homeAway"): side for side in competition.get("competitors") or []}
     if set(sides) != {"home", "away"}:
@@ -69,7 +89,8 @@ def game_state(league, event):
         teams[side] = team
         scores[side] = int(score)
     return {"id": event["id"], "league": league, "teams": teams, "scores": scores, "tip": tip, "raw": event,
-            "neutral": bool(competition.get("neutralSite"))}
+            "neutral": bool(competition.get("neutralSite")), "checkpoint": checkpoint,
+            "remaining": remaining, "clock_text": status.get("displayClock") or ""}
 
 
 def scores(league, day):
@@ -90,7 +111,7 @@ def home_probability(game, now):
         artifact = load_nfl()
         if artifact is None:
             raise ValueError("NFL calibration unavailable")
-        (probability, _, _), _ = nfl_forecast((game["scores"]["home"], game["scores"]["away"], 1800), artifact)
+        (probability, _, _), _ = nfl_forecast((game["scores"]["home"], game["scores"]["away"], game["remaining"]), artifact)
         return probability
     if game["league"] in HALF_PERIOD:
         model = load_models().get(game["league"])
@@ -193,12 +214,21 @@ def contract_and_sides(game):
     return None
 
 
-def live_inventory():
+def live_inventory(league_filter=None, *, start_window=None):
+    from .tennis_wager import us_score
+
     listings = {league: {} for league in OTHER_SCOREBOARDS}
     live_games = {}
     offset = 0
     while True:
-        params = {"active": "true", "closed": "false", "live": "true", "limit": 100, "offset": offset}
+        params = {"active": "true", "closed": "false", "limit": 100, "offset": offset}
+        if start_window is None:
+            params["live"] = "true"
+        else:
+            earliest, latest = start_window
+            params.update(startDateMin=earliest.isoformat(), startDateMax=latest.isoformat())
+        if league_filter:
+            params["tagSlug"] = league_filter.lower()
         try:
             page = read_json("GET", f"{GATEWAY}/v1/events", max_age=MAX_AGE, params=params)
         except (requests.ConnectionError, requests.Timeout):
@@ -207,18 +237,34 @@ def live_inventory():
         for event in events:
             slug = event.get("slug") or ""
             league = slug.split("-", 1)[0].upper()
-            if event.get("ended") or event.get("live") is not True or not SLUG.fullmatch(slug):
+            is_live = event.get("live") is True
+            if (event.get("ended") or not SLUG.fullmatch(slug)
+                    or (league_filter and league != league_filter)):
+                continue
+            if not is_live and start_window is None:
                 continue
             title = str(event.get("title") or "").strip()
-            if title and len(event.get("teams") or []) >= 2:
+            if is_live and title and len(event.get("teams") or []) >= 2:
                 live_games[slug] = {"event": slug, "league": league, "title": title, "phase": "live",
                                     "score_text": str(event.get("score") or ""),
                                     "period_text": str(event.get("period") or "")}
+                if league in ITF_LEAGUES and (state := us_score(event, datetime.now(timezone.utc))):
+                    columns = state["score_columns"]
+                    participants = {name(team.get("abbreviation")): team.get("name") for team in event["teams"]}
+                    labels = [participants.get(name(column)) for column in columns]
+                    if all(labels):
+                        state["score_order"] = " / ".join(labels)
+                    live_games[slug].update(state)
             if league not in listings:
                 continue
             for market in event.get("markets") or []:
-                if market.get("slug") == f"aec-{slug}":
-                    listings[league][slug] = market
+                if market.get("slug") != f"aec-{slug}":
+                    continue
+                if start_window is not None:
+                    listed = utc(market.get("gameStartTime"))
+                    if listed is None or not earliest <= listed < latest:
+                        continue
+                listings[league][slug] = market
         if len(events) < 100:
             break
         offset += len(events)
@@ -280,6 +326,7 @@ def price_game(game):
             "market_slug": market["slug"], "long": long, "phase": "halftime",
             "title": f"{away['shortDisplayName']} @ {home['shortDisplayName']}",
             "score_text": f"{away['abbreviation']} {game['scores']['away']} · {home['abbreviation']} {game['scores']['home']}",
+            "checkpoint": game["checkpoint"], "clock_text": game["clock_text"],
             "side": game["teams"][selected]["shortDisplayName"], "probability": p,
             "screened_ev": screened_ev, "url": contract_url(event, market, long)}
 
@@ -330,6 +377,9 @@ def screen_halftime(*, leagues=LEAGUES, include_live_inventory=True, recorded=()
     now = datetime.now(timezone.utc)
     rows = [pick for key, pick in picks.items() if pick and key in verified
             and games[key]["scores"] == verified[key]["scores"]
+            and games[key]["checkpoint"] == verified[key]["checkpoint"]
+            and (games[key]["remaining"] is None
+                 or -2 <= games[key]["remaining"] - verified[key]["remaining"] <= 15)
             and -5 <= (now - utc(pick["quote_utc"])).total_seconds() <= BOOK_MAX_AGE]
     return {"updated_utc": now.isoformat(), "games_at_halftime": len(games), "leagues": list(LEAGUES), "live_games": live_games,
             "picks": sorted(rows, key=lambda pick: (-pick["screened_ev"], -pick["probability"], pick["event"])),
