@@ -11,12 +11,14 @@ data/polymarket/data/
 # Generated outputs
 data/processed/
 data/paper_trades/
+data/server_logs/
 data/live_orders/
 
 # Python
 __pycache__/
 *.pyc
 .venv/
+.venv_server/
 venv/
 
 # Secrets
