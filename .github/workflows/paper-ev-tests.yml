@@ -8,6 +8,14 @@ on:
       - static/paper_ev.html
       - tests/test_paper_ev.py
       - tests/test_paper_strategies.py
+      - research/independent_nba_source_audit.py
+      - research/nba_five_season_sportsbook_ml.py
+      - research/nba_confidence_ev_grid.py
+      - research/nba_price_ev_confidence_grid.py
+      - research/nba_ev_ceiling_market_shrink.py
+      - research/nba_elo_season_placements.py
+      - research/nba_placement_elo_caps.py
+      - .github/workflows/paper-ev-tests.yml
   pull_request:
     paths:
       - src/paper_ev.py
@@ -34,3 +42,60 @@ jobs:
           node --check /tmp/paper_ev.js
       - name: Run paper EV unit tests
         run: python -m pytest -q tests/test_paper_ev.py tests/test_paper_strategies.py
+
+      - name: Audit actual publicly downloadable NBA odds and prop samples
+        run: python research/independent_nba_source_audit.py
+      - name: Run 5-season NBA sportsbook moneyline research (never Polymarket)
+        run: python research/nba_five_season_sportsbook_ml.py
+      - name: Save reproducible five-season research tables
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nba-five-season-sportsbook-research
+          path: research/out/nba5/
+          if-no-files-found: ignore
+      - name: Run 120 combined win-probability and EV threshold strategies
+        run: python research/nba_confidence_ev_grid.py
+      - name: Upload confidence and EV combined grid
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nba-confidence-and-ev-grid
+          path: research/out/nba_conf_ev_grid/
+          if-no-files-found: ignore
+      - name: Analyze sportsbook payout-price bands, confidence, and EV
+        run: python research/nba_price_ev_confidence_grid.py
+      - name: Upload sportsbook price/EV/confidence comparisons
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nba-price-ev-confidence-grid
+          path: research/out/nba_price_ev_confidence/
+          if-no-files-found: ignore
+      - name: Test upper EV caps and shrink extreme estimates
+        run: python research/nba_ev_ceiling_market_shrink.py
+      - name: Save upper EV cap and model-shrinkage results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nba-upper-ev-ceiling-and-shrinkage
+          path: research/out/nba_ev_ceiling/
+          if-no-files-found: ignore
+      - name: Evaluate offseason Elo carryover and placement-game learning
+        run: python research/nba_elo_season_placements.py
+      - name: Upload Elo placement and offseason calibration results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nba-elo-season-placements
+          path: research/out/nba_elo_placements/
+          if-no-files-found: ignore
+      - name: Backtest caps on Elo placement-game net gains
+        run: python research/nba_placement_elo_caps.py
+      - name: Upload placement-game Elo cap results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nba-placement-elo-caps
+          path: research/out/nba_placement_elo_caps/
+          if-no-files-found: ignore
