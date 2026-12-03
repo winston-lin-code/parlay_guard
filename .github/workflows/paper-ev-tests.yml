@@ -11,6 +11,7 @@ on:
       - research/independent_nba_source_audit.py
       - research/nba_five_season_sportsbook_ml.py
       - research/nba_confidence_ev_grid.py
+      - research/nba_price_ev_confidence_grid.py
       - .github/workflows/paper-ev-tests.yml
   pull_request:
     paths:
@@ -58,4 +59,13 @@ jobs:
         with:
           name: nba-confidence-and-ev-grid
           path: research/out/nba_conf_ev_grid/
+          if-no-files-found: ignore
+      - name: Analyze sportsbook payout-price bands, confidence, and EV
+        run: python research/nba_price_ev_confidence_grid.py
+      - name: Upload sportsbook price/EV/confidence comparisons
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nba-price-ev-confidence-grid
+          path: research/out/nba_price_ev_confidence/
           if-no-files-found: ignore
