@@ -24,7 +24,7 @@ from .halftime_paper import LEAGUES as HALFTIME_LEAGUES, screen_halftime
 from .tennis_live import ITF_LEAGUES, observe_first_set_break, tennis_projection
 from .tennis_wager import SCORE_MAX_AGE as ITF_SCORE_MAX_AGE, fresh as fresh_itf_score
 from .us_wager import BOOK_MAX_AGE
-from . import cs2_live_ev, pro_live_ev, wcbb_anytime, paper_ev
+from . import cs2_live_ev, pro_live_ev, wcbb_anytime, paper_ev, paper_strategies
 from .pro_halftime_orders import LIVE_STAKE
 
 router = APIRouter()
@@ -116,6 +116,8 @@ class ScanState:
                  (self.league_live_loop, "nfl", scan_nfl),
                  (self.league_live_loop, "mbb", scan_college_live, "mbb"),
                  (self.league_live_loop, "cfb", scan_college_live, "cfb"))
+        if os.getenv("PG_AUTO_PAPER_STRATEGIES") == "1":
+            tasks += ((self.auto_paper_loop,),)
         for target, *args in tasks:
             worker = threading.Thread(target=target, args=args, daemon=True)
             worker.start()
@@ -126,6 +128,19 @@ class ScanState:
         for worker in self.workers:
             worker.join(timeout=1)
         self.workers.clear()
+
+    def auto_paper_loop(self):
+        """Capture fresh, qualifying modeled prices to simulated independent wallets."""
+        while not self.stop.is_set():
+            started = time.monotonic()
+            try:
+                paper_strategies.tick(self.read())
+            except (sqlite3.Error, OSError, ValueError, KeyError, TypeError) as exc:
+                try:
+                    paper_strategies.status_error(f"{type(exc).__name__}: {exc}")
+                except (sqlite3.Error, OSError):
+                    pass
+            self.stop.wait(max(3, 12 - (time.monotonic() - started)))
 
     def live_loop(self):
         while not self.stop.is_set():
@@ -469,3 +484,60 @@ async def paper_ev_settle(trade_id: int, request: Request):
         raise HTTPException(status_code=exc.status, detail=str(exc)) from None
     except (ValueError, TypeError):
         raise HTTPException(status_code=400, detail="Invalid paper settlement.") from None
+
+
+@router.get("/api/paper-ev/strategies")
+def auto_paper_dashboard(request: Request, strategy: str = "all_kelly"):
+    try:
+        paper_ev.require_write(request.client.host if request.client else "",
+                               request.headers.get("x-paper-key", ""))
+        return JSONResponse(paper_strategies.dashboard(strategy),
+                            headers={"Cache-Control": "no-store"})
+    except paper_ev.PaperError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from None
+
+
+@router.post("/api/paper-ev/strategies/settings")
+async def auto_paper_settings(request: Request):
+    try:
+        paper_ev.require_write(request.client.host if request.client else "",
+                               request.headers.get("x-paper-key", ""))
+        if int(request.headers.get("content-length", "0")) > 2048:
+            raise paper_ev.PaperError("Request too large.")
+        payload = await request.json()
+        if not isinstance(payload, dict):
+            raise paper_ev.PaperError("Invalid paper strategy settings.")
+        return paper_strategies.set_enabled(payload.get("enabled"))
+    except paper_ev.PaperError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from None
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="Invalid strategy settings.") from None
+
+
+@router.post("/api/paper-ev/strategies/{trade_id}/settle")
+async def auto_paper_settle(trade_id: int, request: Request):
+    try:
+        paper_ev.require_write(request.client.host if request.client else "",
+                               request.headers.get("x-paper-key", ""))
+        if int(request.headers.get("content-length", "0")) > 2048:
+            raise paper_ev.PaperError("Request too large.")
+        payload = await request.json()
+        if not isinstance(payload, dict):
+            raise paper_ev.PaperError("Invalid simulated settlement.")
+        return paper_strategies.settle(trade_id, payload.get("outcome"))
+    except paper_ev.PaperError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from None
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="Invalid simulated settlement.") from None
+
+
+@router.get("/api/paper-ev/strategies/export.csv")
+def auto_paper_export(request: Request):
+    try:
+        paper_ev.require_write(request.client.host if request.client else "",
+                               request.headers.get("x-paper-key", ""))
+    except paper_ev.PaperError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from None
+    return Response(paper_strategies.csv_export(), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="parlay_guard_strategy_paper_history.csv"',
+                             "Cache-Control": "no-store"})
