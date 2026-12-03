@@ -11,7 +11,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 from .inplay_scan import MAX_AGE, SCORING_MARKETS, scan_catalog, scan_opportunities, utc
 
@@ -407,9 +407,31 @@ def paper_ev_page():
 
 
 @router.get("/api/paper-ev")
-def paper_ev_dashboard():
-    return JSONResponse(paper_ev.dashboard(scanner.read()),
-                        headers={"Cache-Control": "no-store"})
+def paper_ev_dashboard(request: Request):
+    view = paper_ev.dashboard(scanner.read())
+    try:
+        paper_ev.require_write(request.client.host if request.client else "",
+                               request.headers.get("x-paper-key", ""))
+    except paper_ev.PaperError:
+        # Public EV quotes are safe to browse, but paper bankroll/history is private.
+        view["history"] = []
+        view["stats"] = None
+        view["history_locked"] = True
+    return JSONResponse(view, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/api/paper-ev/history.csv")
+def paper_ev_history_csv(request: Request):
+    try:
+        paper_ev.require_write(request.client.host if request.client else "",
+                               request.headers.get("x-paper-key", ""))
+    except paper_ev.PaperError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from None
+    return Response(
+        paper_ev.history_csv(), media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="parlay_guard_paper_ev_history.csv"',
+                 "Cache-Control": "no-store"},
+    )
 
 
 @router.post("/api/paper-ev/trades")
