@@ -1,8 +1,11 @@
 name: Paper EV tests
 on:
   push:
-    branches:
-      - feature/all-sports-paper-ev-20261203
+    paths:
+      - src/paper_ev.py
+      - src/inplay_api.py
+      - static/paper_ev.html
+      - tests/test_paper_ev.py
   pull_request:
     paths:
       - src/paper_ev.py
@@ -19,5 +22,11 @@ jobs:
           python-version: '3.12'
       - name: Install pytest
         run: python -m pip install pytest
+      - name: Compile Python
+        run: python -m compileall -q src/paper_ev.py src/inplay_api.py
+      - name: Validate browser JavaScript syntax
+        run: |
+          python -c "from pathlib import Path; h=Path('static/paper_ev.html').read_text(); Path('/tmp/paper_ev.js').write_text(h.split('<script>',1)[1].split('</script>',1)[0])"
+          node --check /tmp/paper_ev.js
       - name: Run paper EV unit tests
         run: python -m pytest -q tests/test_paper_ev.py
