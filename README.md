@@ -2,8 +2,9 @@
 
 ## Run as an always-on private Windows server
 
-The spare-laptop setup (startup task, crash restarts, encrypted paper key, and
-Tailscale phone access) is documented in [Windows 24/7 hosting](docs/WINDOWS_ALWAYS_ON_SERVER.md).
+The spare-laptop setup (password-free sign-in task, crash restarts and
+private Tailscale access without a paper key) is documented in
+[Windows 24/7 hosting](docs/WINDOWS_ALWAYS_ON_SERVER.md).
 It serves `/paper-ev` with no real-money orders. The [automatic paper strategy
 lab](docs/AUTO_PAPER_STRATEGIES.md) now provides independently simulated
 all-positive-EV, thresholded EV, fixed-stake and Quarter-Kelly experiments.
