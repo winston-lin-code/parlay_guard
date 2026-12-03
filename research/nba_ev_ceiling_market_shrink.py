@@ -134,10 +134,10 @@ def main():
         min_screened_win_prob_pct=round(100*minp),
         model_market_blend_pct=round(100*alpha),staking=mode,
         **res))
-      if alpha==0 and mode=="flat_2":
+      if mode=="flat_2":
        early=summary(slate,mode,TRAIN)
        late=summary(slate,mode,TEST)
-       holdout.append(dict(ev_min_pct=round(100*minev),
+       holdout.append(dict(model_market_blend_pct=round(100*alpha),ev_min_pct=round(100*minev),
          ev_max_label="unlimited" if math.isinf(maxev) else f"{100*maxev:.0f}%",
          min_screened_win_prob_pct=round(100*minp),
          early_bets=early["bets"],early_roi_pct=early["roi_pct"],
@@ -183,6 +183,9 @@ def main():
  print("P55_EV5_CAP_CURVE",json.dumps(focus),flush=True)
  print("P55_EV15_CAP_CURVE",json.dumps(high),flush=True)
  print("MODEL_MARKET_BLEND_P55_EV5",json.dumps(blended),flush=True)
+ print("BLEND_TOP_EARLY_LATER",json.dumps([r for r in holdout if r["model_market_blend_pct"] in (25,50)
+   and r["ev_min_pct"]==15 and r["min_screened_win_prob_pct"]==0
+   and r["ev_max_label"] in ("20%","25%","unlimited")]),flush=True)
  print("TOP10_MIN100",json.dumps(sorted_winners[:10]),flush=True)
  print("TOP10_EARLY_HOLDOUT",json.dumps(early_ranked[:10]),flush=True)
  print("GRID_ROWS",len(allrows),"FILES",out,flush=True)
