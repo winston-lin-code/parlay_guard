@@ -13,6 +13,7 @@ on:
       - research/nba_confidence_ev_grid.py
       - research/nba_price_ev_confidence_grid.py
       - research/nba_ev_ceiling_market_shrink.py
+      - research/nba_elo_season_placements.py
       - .github/workflows/paper-ev-tests.yml
   pull_request:
     paths:
@@ -78,4 +79,13 @@ jobs:
         with:
           name: nba-upper-ev-ceiling-and-shrinkage
           path: research/out/nba_ev_ceiling/
+          if-no-files-found: ignore
+      - name: Evaluate offseason Elo carryover and placement-game learning
+        run: python research/nba_elo_season_placements.py
+      - name: Upload Elo placement and offseason calibration results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nba-elo-season-placements
+          path: research/out/nba_elo_placements/
           if-no-files-found: ignore
