@@ -59,6 +59,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 </section>
 <section class="panel">
 <h2>Paper trade history</h2>
+<button type="button" id="export" class="btn">Export complete history CSV</button>
 <div class="controls">
 <div class="field"><label for="history-sport">Sport / league</label><select id="history-sport"><option value="">All sports</option></select></div>
 <div class="field"><label for="history-status">Status</label><select id="history-status"><option value="">All statuses</option><option value="open">Open</option><option value="win">Won</option><option value="loss">Lost</option><option value="void">Voided</option></select></div>
@@ -82,7 +83,8 @@ function updateOptions(id,items){const n=$(id),old=n.value;n.replaceChildren();o
 function date(r){return Date.parse(r.start_utc||r.quote_utc||r.opened_utc||0)||0;}
 function blank(message){const tr=el('tr'),td=el('td',message,'empty');td.colSpan=8;tr.append(td);return tr;}
 function metric(label,value){const x=el('div',null,'metric');x.append(el('small',label),el('strong',value));return x;}
-function renderStats(){const s=data.stats;$('stats').replaceChildren(
+function renderStats(){if(data.history_locked||!data.stats){$('stats').replaceChildren(metric('Private ledger','Enter the paper access key to view history and ROI.'));return;}
+const s=data.stats;$('stats').replaceChildren(
  metric('Equity at cost',money(s.equity_at_cost)),metric('Available cash',money(s.available_cash)),
  metric('Open stake',money(s.open_stake)),metric('Realized P&L',money(s.realized_pnl)),
  metric('Bankroll return',pct(s.bankroll_return)),metric('Settled ROI',s.settled_roi===null?'—':pct(s.settled_roi)),
@@ -112,6 +114,7 @@ function drawCandidates(){
  $('candidate-count').textContent=rows.length+' qualifying markets shown · automatic refresh every 12 seconds.';
 }
 function drawHistory(){
+ if(data.history_locked){$('history').replaceChildren(blank('Enter your paper access key to view private paper-trade history.'));return;}
  const league=$('history-sport').value,status=$('history-status').value,order=$('history-order').value;
  const rows=data.history.filter(r=>(!league||r.league===league)&&(!status||r.status===status));
  rows.sort((a,b)=>order==='ev'?b.ev-a.ev:order==='oldest'?date(a)-date(b):date(b)-date(a));
@@ -132,8 +135,8 @@ function drawHistory(){
 }
 function draw(){updateOptions('sport',data.opportunities.map(r=>r.league));updateOptions('history-sport',data.history.map(r=>r.league));renderStats();drawCandidates();drawHistory();}
 async function load(silent=false){
- try{const r=await fetch('/api/paper-ev',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
- data=await r.json();draw();if(!silent)$('status').textContent='Paper history loaded. Only fresh prices are displayed.';}
+ try{const r=await fetch('/api/paper-ev',{cache:'no-store',headers:{'X-Paper-Key':$('key').value}});if(!r.ok)throw Error('HTTP '+r.status);
+ data=await r.json();draw();if(!silent)$('status').textContent=data.history_locked?'Live EV is visible. Enter the paper access key to unlock private bankroll and history.':'Paper history loaded. Only fresh prices are displayed.';}
  catch(e){$('status').textContent='Unable to load paper board: '+e.message;}
 }
 async function write(url,payload){
@@ -158,5 +161,17 @@ async function settle(r,outcome){
 for(const id of ['sport','market','order','query','min-ev'])$(id).addEventListener('input',drawCandidates);
 for(const id of ['history-sport','history-status','history-order'])$(id).addEventListener('input',drawHistory);
 $('refresh').addEventListener('click',()=>load());
+$('key').addEventListener('change',()=>load());
+$('export').addEventListener('click',async()=>{
+ if(data.history_locked){$('status').textContent='Enter the paper access key before exporting.';return;}
+ try{
+   const response=await fetch('/api/paper-ev/history.csv',{headers:{'X-Paper-Key':$('key').value},cache:'no-store'});
+   if(!response.ok)throw Error('CSV export denied (HTTP '+response.status+')');
+   const blob=await response.blob(),url=URL.createObjectURL(blob);
+   const link=el('a');link.href=url;link.download='parlay_guard_paper_ev_history.csv';
+   document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+   $('status').textContent='Full paper history CSV exported.';
+ }catch(error){$('status').textContent=error.message;}
+});
 load();setInterval(()=>{if(!busy)load(true);},12000);
 </script></body></html>
