@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hmac
 import math
+from contextlib import contextmanager
 import os
 import sqlite3
 from datetime import datetime, timezone
@@ -38,8 +39,9 @@ def require_write(client_host: str, header_key: str):
     if expected:
         if not hmac.compare_digest(header_key, expected):
             raise PaperError("Invalid paper-trading access key.", 403)
-    elif client_host not in ("127.0.0.1", "::1", "localhost", "testclient"):
-        raise PaperError("Set PG_PAPER_EV_TOKEN before enabling remote paper writes.", 403)
+    elif not (os.environ.get("PG_PAPER_EV_ALLOW_LOCAL") == "1"
+              and client_host in ("127.0.0.1", "::1", "localhost", "testclient")):
+        raise PaperError("Set PG_PAPER_EV_TOKEN; or explicitly enable local-only writes.", 403)
 
 
 def timestamp(value):
@@ -150,27 +152,34 @@ def candidates(snapshot, now=None):
                   key=lambda r: (-r["screened_ev"], r["key"]))
 
 
+@contextmanager
 def connect(path=None):
     file = Path(path or database_path())
     file.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(file, timeout=15)
-    db.row_factory = sqlite3.Row
-    db.execute("PRAGMA busy_timeout=15000")
-    db.execute("""CREATE TABLE IF NOT EXISTS trades (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        opportunity_key TEXT NOT NULL UNIQUE, source TEXT NOT NULL,
-        event TEXT NOT NULL, sport TEXT NOT NULL, league TEXT NOT NULL,
-        title TEXT NOT NULL, market TEXT NOT NULL, market_type TEXT NOT NULL,
-        side TEXT NOT NULL, phase TEXT NOT NULL,
-        quote_utc TEXT NOT NULL, opened_utc TEXT NOT NULL,
-        probability REAL NOT NULL, screened_probability REAL NOT NULL,
-        price REAL NOT NULL, ev REAL NOT NULL,
-        stake REAL NOT NULL, kelly_fraction REAL NOT NULL,
-        cap_label TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open',
-        payout REAL, realized_pnl REAL, settled_utc TEXT
-    )""")
-    return db
-
+    try:
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA busy_timeout=15000")
+        db.execute("""CREATE TABLE IF NOT EXISTS trades (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            opportunity_key TEXT NOT NULL UNIQUE, source TEXT NOT NULL,
+            event TEXT NOT NULL, sport TEXT NOT NULL, league TEXT NOT NULL,
+            title TEXT NOT NULL, market TEXT NOT NULL, market_type TEXT NOT NULL,
+            side TEXT NOT NULL, phase TEXT NOT NULL,
+            quote_utc TEXT NOT NULL, opened_utc TEXT NOT NULL,
+            probability REAL NOT NULL, screened_probability REAL NOT NULL,
+            price REAL NOT NULL, ev REAL NOT NULL,
+            stake REAL NOT NULL, kelly_fraction REAL NOT NULL,
+            cap_label TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open',
+            payout REAL, realized_pnl REAL, settled_utc TEXT
+        )""")
+        yield db
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
+    finally:
+        db.close()
 
 def _rows(db):
     return [dict(r) for r in db.execute("SELECT * FROM trades ORDER BY opened_utc DESC, id DESC")]
