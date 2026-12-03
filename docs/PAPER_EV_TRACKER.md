@@ -31,14 +31,13 @@ performance remains visible on the Live Scanner.
 
 ## Enable paper recording
 
-Paper writes are disabled by default on remote deployments.
+Paper writes **and private paper history** are disabled by default on remote deployments. The live positive-EV watchlist remains publicly readable.
 
 Set a private environment variable:
 
     PG_PAPER_EV_TOKEN=<choose a long random secret>
 
-Enter the value under **Remote paper access key** on /paper-ev. This key is
-sent only in the X-Paper-Key request header, never stored in the page code.
+Enter the value under **Remote paper access key** on /paper-ev. This unlocks bankroll statistics, private history, CSV export, and paper writes. The key is sent only in the X-Paper-Key request header and never stored in the page code.
 
 For **local development only**, with no configured token, you can opt in:
 
@@ -89,6 +88,9 @@ Back up the SQLite file periodically.
 trade; MLB/NHL/CS2/halftime prices are also subject to the original source
 scanner's size assumptions. The paper tracker never fabricates additional
 liquidity. Neither source is a guarantee a real order would fill.
+
+Use **Export complete history CSV** to download the entire trade ledger, including
+trades older than the 500 entries shown in the browser.
 
 ## Settlements
 
