@@ -29,23 +29,21 @@ for markets without depth. The separate WCBB Anytime automatic paper database
 is **not imported or double-counted** in this new ledger. Its earlier
 performance remains visible on the Live Scanner.
 
-## Enable paper recording
+## Private paper access (no key on Windows laptop)
 
-Paper writes **and private paper history** are disabled by default on remote deployments. The live positive-EV watchlist remains publicly readable.
+The always-on Windows launcher uses PG_PAPER_EV_NO_AUTH=1, binds Uvicorn
+**only to 127.0.0.1**, and relies on *private Tailscale Serve* for remote
+access. You do not enter or generate a paper trading key in the browser.
 
-Set a private environment variable:
+The application rejects cross-site browser writes and only accepts the
+local host or private Tailscale Serve host in no-key mode. Because there
+is no application-level password, **every device/person authorized to access
+that private Tailscale endpoint can read and modify paper history**.
 
-    PG_PAPER_EV_TOKEN=<choose a long random secret>
-
-Enter the value under **Remote paper access key** on /paper-ev. This unlocks bankroll statistics, private history, CSV export, and paper writes. The key is sent only in the X-Paper-Key request header and never stored in the page code.
-
-For **local development only**, with no configured token, you can opt in:
-
-    PG_PAPER_EV_ALLOW_LOCAL=1
-
-The server must observe a loopback address for this mode. Keep it **off**
-when exposing the app through a proxy. Never place the paper token inside
-public GitHub files, source code, or client-side HTML.
+Do NOT use Tailscale Funnel, open router ports, bind Uvicorn to 0.0.0.0,
+or enable this mode on a public deployment. On non-private hosting,
+PG_PAPER_EV_NO_AUTH must be unset and the server must use a protected
+authorization configuration.
 
 ## Make the history persistent
 

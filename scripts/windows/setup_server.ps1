@@ -28,19 +28,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed. Check pip outp
 
 $privateDir = Join-Path $root 'data\paper_trades'
 New-Item -Path $privateDir -ItemType Directory -Force | Out-Null
-$tokenFile = Join-Path $privateDir 'paper_ev_token.dpapi'
-if (-not (Test-Path $tokenFile)) {
-    $bytes = New-Object byte[] 32
-    $generator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-    try { $generator.GetBytes($bytes) } finally { $generator.Dispose() }
-    $secret = [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
-    $secure = ConvertTo-SecureString -String $secret -AsPlainText -Force
-    $protected = ConvertFrom-SecureString -SecureString $secure
-    Set-Content -LiteralPath $tokenFile -Value $protected -Encoding UTF8
-    Write-Host 'Created a Windows-user encrypted paper access token.'
-} else {
-    Write-Host 'Existing encrypted paper access token preserved.'
-}
+Write-Host 'Paper history directory ready. No account password or paper token is needed for private Tailscale hosting.'
 
 Write-Host ''
 Write-Host 'Setup complete. Next:'
@@ -48,4 +36,4 @@ Write-Host '1. Test: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\s
 Write-Host '2. Open http://127.0.0.1:8000/paper-ev'
 Write-Host '3. Register the startup task using scripts\windows\register_autostart.ps1 (admin PowerShell).'
 Write-Host '4. Install Tailscale and configure Tailscale Serve for private phone access.'
-Write-Host 'To reveal your paper token locally: .\scripts\windows\show_paper_token.ps1'
+Write-Host 'Open the dashboard through localhost or your private Tailscale Serve URL; no key required.'
