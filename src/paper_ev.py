@@ -15,6 +15,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
+from urllib.parse import urlsplit
 
 DEFAULT_DB = Path("data/paper_trades/all_sports_ev.sqlite3")
 STARTING_BANKROLL = 100.0
@@ -44,6 +45,32 @@ def require_write(client_host: str, header_key: str):
     elif not (os.environ.get("PG_PAPER_EV_ALLOW_LOCAL") == "1"
               and client_host in ("127.0.0.1", "::1", "localhost", "testclient")):
         raise PaperError("Set PG_PAPER_EV_TOKEN; or explicitly enable local-only writes.", 403)
+
+
+def require_access(client_host: str, header_key: str, *, host: str = "",
+                   origin: str = "", fetch_site: str = ""):
+    """Authorize paper ledger access.
+
+    Password-free mode is explicitly opt-in on the localhost-only Windows
+    server. Support the localhost page and its *private* Tailscale Serve URL,
+    not arbitrary forwarded/public hosts. Browser cross-origin writes denied.
+    """
+    if os.getenv("PG_PAPER_EV_NO_AUTH") == "1":
+        target = urlsplit("http://" + host).hostname if host else None
+        if not target or not (
+                target in ("127.0.0.1", "localhost", "::1")
+                or target.endswith(".ts.net")):
+            raise PaperError("Password-free paper access is only configured for localhost or private Tailscale Serve.", 403)
+        if origin:
+            parsed = urlsplit(origin)
+            if parsed.netloc.lower() != host.lower():
+                raise PaperError("Cross-origin paper access denied.", 403)
+            if target.endswith(".ts.net") and parsed.scheme != "https":
+                raise PaperError("Private Tailscale paper access requires HTTPS.", 403)
+        if fetch_site not in ("", "none", "same-origin"):
+            raise PaperError("Cross-site paper access denied.", 403)
+        return
+    require_write(client_host, header_key)
 
 
 def timestamp(value):
