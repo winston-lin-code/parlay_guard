@@ -40,8 +40,8 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 </header>
 <p class="status" id="status" role="status">Loading current quotes and paper history…</p>
 <div class="controls">
-<div class="field"><label for="key">Private paper access key</label><input id="key" type="password" autocomplete="off" placeholder="Enter key to unlock histories"></div>
-<div class="field"><label>&nbsp;</label><button type="button" class="btn" id="unlock">Unlock / refresh</button></div>
+<span class="muted">Private laptop / Tailscale access · No paper key required</span>
+<button type="button" class="btn" id="unlock">Refresh</button>
 </div>
 <div class="strategy-tabs" id="strategy-tabs" role="tablist" aria-label="Paper trading strategy tabs"></div>
 <div id="manual-content" role="tabpanel">
@@ -121,7 +121,7 @@ function updateOptions(id,items){const n=$(id),old=n.value;n.replaceChildren();o
 function date(r){return Date.parse(r.start_utc||r.quote_utc||r.opened_utc||0)||0;}
 function blank(message){const tr=el('tr'),td=el('td',message,'empty');td.colSpan=8;tr.append(td);return tr;}
 function metric(label,value){const x=el('div',null,'metric');x.append(el('small',label),el('strong',value));return x;}
-function renderStats(){if(data.history_locked||!data.stats){$('stats').replaceChildren(metric('Private ledger','Enter the paper access key to view history and ROI.'));return;}
+function renderStats(){if(data.history_locked||!data.stats){$('stats').replaceChildren(metric('Private ledger','Paper history is private. Open through localhost or your private Tailscale Serve URL.'));return;}
 const s=data.stats;$('stats').replaceChildren(
  metric('Equity at cost',money(s.equity_at_cost)),metric('Available cash',money(s.available_cash)),
  metric('Open stake',money(s.open_stake)),metric('Realized P&L',money(s.realized_pnl)),
@@ -152,7 +152,7 @@ function drawCandidates(){
  $('candidate-count').textContent=rows.length+' qualifying markets shown · automatic refresh every 12 seconds.';
 }
 function drawHistory(){
- if(data.history_locked){$('history').replaceChildren(blank('Enter your paper access key to view private paper-trade history.'));return;}
+ if(data.history_locked){$('history').replaceChildren(blank('Paper trade history is private. Use your authorized private server URL.'));return;}
  const league=$('history-sport').value,status=$('history-status').value,order=$('history-order').value;
  const rows=data.history.filter(r=>(!league||r.league===league)&&(!status||r.status===status));
  rows.sort((a,b)=>order==='ev'?b.ev-a.ev:order==='oldest'?date(a)-date(b):date(b)-date(a));
@@ -173,12 +173,12 @@ function drawHistory(){
 }
 function draw(){updateOptions('sport',data.opportunities.map(r=>r.league));updateOptions('history-sport',data.history.map(r=>r.league));renderStats();drawCandidates();drawHistory();}
 async function load(silent=false){
- try{const r=await fetch('/api/paper-ev',{cache:'no-store',headers:{'X-Paper-Key':$('key').value}});if(!r.ok)throw Error('HTTP '+r.status);
- data=await r.json();draw();if(!silent)$('status').textContent=data.history_locked?'Live EV is visible. Enter the paper access key to unlock private bankroll and history.':'Paper history loaded. Only fresh prices are displayed.';}
+ try{const r=await fetch('/api/paper-ev',{cache:'no-store',headers:{'X-Requested-With':'ParlayGuard'}});if(!r.ok)throw Error('HTTP '+r.status);
+ data=await r.json();draw();if(!silent)$('status').textContent=data.history_locked?'Live EV is visible, but private history is unavailable on this host.':'Paper history loaded. Only fresh prices are displayed.';}
  catch(e){$('status').textContent='Unable to load paper board: '+e.message;}
 }
 async function write(url,payload){
- const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-Paper-Key':$('key').value},
+ const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'ParlayGuard'},
    body:JSON.stringify(payload),cache:'no-store'});
  const result=await response.json();if(!response.ok)throw Error(result.detail||('HTTP '+response.status));return result;
 }
@@ -199,11 +199,11 @@ async function settle(r,outcome){
 for(const id of ['sport','market','order','query','min-ev'])$(id).addEventListener('input',drawCandidates);
 for(const id of ['history-sport','history-status','history-order'])$(id).addEventListener('input',drawHistory);
 $('refresh').addEventListener('click',()=>load());
-$('key').addEventListener('change',()=>load());
+
 $('export').addEventListener('click',async()=>{
- if(data.history_locked){$('status').textContent='Enter the paper access key before exporting.';return;}
+ if(data.history_locked){$('status').textContent='Private history requires localhost or private Tailscale access.';return;}
  try{
-   const response=await fetch('/api/paper-ev/history.csv',{headers:{'X-Paper-Key':$('key').value},cache:'no-store'});
+   const response=await fetch('/api/paper-ev/history.csv',{headers:{'X-Requested-With':'ParlayGuard'},cache:'no-store'});
    if(!response.ok)throw Error('CSV export denied (HTTP '+response.status+')');
    const blob=await response.blob(),url=URL.createObjectURL(blob);
    const link=el('a');link.href=url;link.download='parlay_guard_paper_ev_history.csv';
@@ -298,7 +298,7 @@ async function loadStrategy(){
  if(activeStrategy==='manual')return;
  try{
    const r=await fetch('/api/paper-ev/strategies?strategy='+encodeURIComponent(activeStrategy),
-     {cache:'no-store',headers:{'X-Paper-Key':$('key').value}});
+     {cache:'no-store',headers:{'X-Requested-With':'ParlayGuard'}});
    const result=await r.json();
    if(!r.ok)throw Error(result.detail||('HTTP '+r.status));
    if(result.selected!==activeStrategy)return;
@@ -306,7 +306,7 @@ async function loadStrategy(){
  }catch(error){
    strategyData=null;
    $('strategy-name').textContent='Private strategy history';
-   $('strategy-description').textContent='Enter the paper access key and click Unlock / refresh. '+error.message;
+   $('strategy-description').textContent='Use localhost or private Tailscale Serve to view your paper history. '+error.message;
    $('auto-status').textContent='';
    $('strategy-metrics').replaceChildren();
    $('strategy-comparison').replaceChildren();
@@ -340,7 +340,7 @@ $('auto-toggle').addEventListener('click',async()=>{
 $('strategy-export').addEventListener('click',async()=>{
  try{
    const response=await fetch('/api/paper-ev/strategies/export.csv',
-     {cache:'no-store',headers:{'X-Paper-Key':$('key').value}});
+     {cache:'no-store',headers:{'X-Requested-With':'ParlayGuard'}});
    if(!response.ok)throw Error('Access denied or CSV unavailable');
    const blob=await response.blob(),url=URL.createObjectURL(blob);
    const a=el('a');a.href=url;a.download='parlay_guard_auto_paper_strategies.csv';
