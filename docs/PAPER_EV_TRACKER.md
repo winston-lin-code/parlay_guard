@@ -108,6 +108,18 @@ this version; an audit-friendly correction workflow can be added later.
 For the full Parlay Guard suite, install the project's normal dependencies and
 run pytest separately.
 
+## Automatic, independent strategy experiments
+
+The optional paper-only auto runner now supports ten strategies in individual
+tabs (plus the unchanged Original manual tab). It compares all positive EV,
++5% EV, +10% EV, high-confidence/high-EV, fixed stakes, compounding stakes,
+fixed-base Quarter-Kelly, and confidence/EV tier weighting. Each has a
+separate $100 simulated account with independent P&L and ROI.
+
+The Windows 24/7 launcher enables PG_AUTO_PAPER_STRATEGIES=1 by default,
+but direct real-money orders remain disabled. Settlement is manual.
+See docs/AUTO_PAPER_STRATEGIES.md for rules, limits and testing.
+
 ## Future improvements
 
 - Exchange-verified paper settlement by exact market identifier and
