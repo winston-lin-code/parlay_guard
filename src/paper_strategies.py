@@ -27,7 +27,7 @@ STRATEGIES = (
     {"id": "high_both", "label": "High confidence + EV", "description": "Screened win probability ≥ 85% AND screened EV ≥ 15%, Quarter-Kelly.", "mode": "kelly", "min_ev": .15, "min_conf": .85},
     {"id": "tiers_fixed", "label": "Confidence × EV · fixed", "description": "Both confidence and EV determine $0.50/$1/$2/$3 fixed stakes.", "mode": "tier_fixed", "min_ev": 0},
     {"id": "tiers_compound", "label": "Confidence × EV · compounded", "description": "Both confidence and EV determine 0.5%/1%/2%/3% of current equity.", "mode": "tier_percent", "min_ev": 0},
-    {"id": "tiers_kelly", "label": "Confidence × EV · weighted Kelly", "description": "Tier multipliers 0.25×/0.5×/1×/1.5× on Quarter-Kelly; max 3% per bet.", "mode": "tier_kelly", "min_ev": 0},
+    {"id": "tiers_kelly", "label": "Confidence × EV · weighted Kelly", "description": "Quarter-Kelly scaled by confidence×EV tier, with 0.5%/1%/2%/3% tier caps.", "mode": "tier_kelly", "min_ev": 0},
 )
 INDEX = {s["id"]: s for s in STRATEGIES}
 COLUMNS = (
@@ -106,7 +106,7 @@ def stake_size(strategy, row, equity):
     elif mode == "tier_percent":
         raw = (.005, .01, .02, .03)[index] * equity
     elif mode == "tier_kelly":
-        raw = min(.03, quarter * (.25, .50, 1., 1.5)[index]) * equity
+        raw = min((.005, .01, .02, .03)[index], quarter * (.10, .25, .50, .75)[index]) * equity
     else:
         raise ValueError("Unsupported paper strategy")
     # All strategies share a maximum of 3% per trade; individual profiles may use less.
