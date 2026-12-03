@@ -1,5 +1,6 @@
 name: Research NBA sportsbook datasets (one-time)
 on:
+  pull_request:
   push:
     branches: [research/five-year-sportsbook-dataset-audit-20261203]
     paths:
