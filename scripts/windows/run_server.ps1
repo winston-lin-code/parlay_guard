@@ -10,18 +10,10 @@ $python = Join-Path $root '.venv_server\Scripts\python.exe'
 if (-not (Test-Path $python)) {
     throw 'No server virtualenv. Run scripts\windows\setup_server.ps1 first.'
 }
-$tokenFile = Join-Path $root 'data\paper_trades\paper_ev_token.dpapi'
-if (-not (Test-Path $tokenFile)) {
-    throw 'Missing private paper token. Run setup_server.ps1 as this Windows user.'
-}
-# Windows DPAPI encryption is scoped to the SAME user account and laptop.
-$protected = (Get-Content -LiteralPath $tokenFile -Raw).Trim() | ConvertTo-SecureString
-$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($protected)
-try {
-    $env:PG_PAPER_EV_TOKEN = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
-} finally {
-    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
-}
+# This service binds only to 127.0.0.1 and is reached remotely via private Tailscale Serve.
+# Do NOT use Funnel, port forwarding, or an Internet-exposed bind in no-key mode.
+$env:PG_PAPER_EV_NO_AUTH = '1'
+$env:PG_PAPER_EV_TOKEN = ''
 $env:PG_PAPER_EV_DB = Join-Path $root 'data\paper_trades\all_sports_ev.sqlite3'
 $env:PYTHONUNBUFFERED = '1'
 $env:PG_DISABLE_AUTO_REFRESH = '0'
@@ -36,7 +28,7 @@ New-Item -Path $logDir -ItemType Directory -Force | Out-Null
 Set-Location $root
 
 Write-Host 'Parlay Guard private server: http://127.0.0.1:8000/paper-ev'
-Write-Host 'Single worker; no reload; real-money orders disabled; auto-paper strategy lab enabled.'
+Write-Host 'Single worker; no reload; paper only; no paper key required on private Tailscale Serve.'
 Write-Host "Logs: $logDir"
 while ($true) {
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
