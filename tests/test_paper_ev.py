@@ -130,3 +130,14 @@ def test_remote_writes_require_a_paper_key(monkeypatch):
     monkeypatch.delenv("PG_PAPER_EV_TOKEN")
     monkeypatch.setenv("PG_PAPER_EV_ALLOW_LOCAL", "1")
     paper_ev.require_write("127.0.0.1", "")
+
+
+def test_csv_export_contains_full_settlement_audit(tmp_path):
+    path = tmp_path / "ledger.sqlite3"
+    order = paper_ev.record(snapshot(), "clob:token-one", path=path, now=NOW)
+    paper_ev.settle(order["trade_id"], "win", path=path,
+                    now=NOW + timedelta(minutes=1))
+    csv_text = paper_ev.history_csv(path)
+    assert "opportunity_key" in csv_text.splitlines()[0]
+    assert "clob:token-one" in csv_text
+    assert ",win," in csv_text
