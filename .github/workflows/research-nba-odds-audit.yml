@@ -1,0 +1,17 @@
+name: Research NBA sportsbook datasets (one-time)
+on:
+  push:
+    branches: [research/five-year-sportsbook-dataset-audit-20261203]
+    paths:
+      - research/independent_nba_source_audit.py
+      - .github/workflows/research-nba-odds-audit.yml
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe public sportsbook odds and prop samples
+        run: python research/independent_nba_source_audit.py
