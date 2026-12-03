@@ -16,10 +16,10 @@ and run git pull there. Install 64-bit Python 3.12 first.
 
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\setup_server.ps1
 
-This installs requirements into .venv_server and creates an encrypted token
-under data\paper_trades\paper_ev_token.dpapi. Encryption uses Windows DPAPI;
-the token can only be decrypted by the *same Windows user on this laptop*.
-Both the token and paper ledger are Git-ignored.
+This installs requirements into .venv_server and prepares the ignored paper
+database directory. No paper trading key or Windows account password is
+needed. The Windows launcher explicitly enables password-free access only
+for the private localhost/Tailscale Serve interface.
 
 ## 2. Test it before scheduling
 
@@ -30,28 +30,23 @@ simultaneously. The watchdog runs a single Uvicorn worker on localhost without
 auto-reload, restarts after unexpected exits, and captures logs. It explicitly
 disables the direct Polymarket US order feature and older auto-paper intents.
 
-To view the encrypted paper token on the laptop for entering in the dashboard:
+The dashboard requires no paper access key on this private laptop setup.
+Press Ctrl+C to end the test instance before starting the scheduled instance.
 
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\show_paper_token.ps1
+## 3. Start automatically at Windows sign-in (no account password)
 
-Do not share the token in chat. Press Ctrl+C to end the test instance before
-starting the scheduled instance.
-
-## 3. Start it at every Windows boot, even before sign-in
-
-Open **PowerShell as Administrator**, signed in as the same user who ran setup.
-From the repository directory:
+Open PowerShell **as the same signed-in Windows user** who will run the server.
+An administrator shell may be required only to replace a previous task owned
+by a different account.
 
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\register_autostart.ps1
 
-Windows will prompt locally for the actual Windows account **password**
-(not a Windows Hello PIN). The script registers the ParlayGuard24x7 task
-at system startup, lets it run whether logged on or not, disables the usual
-three-day execution time limit, avoids duplicate instances, and starts it
-immediately. The Windows password is passed only to Task Scheduler, not saved
-in project files. If Windows can't register password-backed startup tasks for
-your account, configure the equivalent settings in Task Scheduler GUI.
-An At-logon alternative needs an initial login after reboot.
+The script registers the ParlayGuard24x7 task with the *Interactive* logon
+mode and an **At logon** trigger. It does not ask for a Windows account
+password or store account credentials. The server starts automatically after
+you sign in and keeps running while the laptop is locked. **After a reboot,
+you must sign into Windows once** before the server can start. The script
+replaces the old task definition but does not delete your paper database.
 
 Check status:
 
@@ -78,7 +73,9 @@ In an elevated Windows PowerShell terminal:
 The status command displays your own private HTTPS address. Open that address
 with /paper-ev appended from your phone or the cafe, while connected to
 Tailscale. Tailscale Serve forwards HTTPS to localhost:8000 and resumes after
-reboot when started with --bg.
+reboot when started with --bg. Anyone permitted to reach this service in
+your tailnet can view and change paper trades without a separate paper key,
+so restrict tailnet membership and maintain Tailscale security. Never use Funnel.
 
 Never use Tailscale Funnel, router port forwarding, or a 0.0.0.0 Uvicorn
 binding for this personal deployment. Protect your Tailscale account with MFA.
@@ -99,15 +96,12 @@ Alternatively, from an elevated terminal:
 
 Keep the laptop on AC power with a hard, ventilated surface and unobstructed
 fans. Expect occasional downtime during internet/power outages and Windows
-restarts; the boot task brings the program back after the OS restarts.
+restarts; the sign-in task brings the program back after you log in again.
 
 ## 6. Persistence, capacity and limitations
 
 Persistent paper database:
     data\paper_trades\all_sports_ev.sqlite3
-
-Encrypted paper access token:
-    data\paper_trades\paper_ev_token.dpapi
 
 Server logs:
     data\server_logs\watchdog.log
@@ -120,7 +114,8 @@ still starts its scanner background threads; monitor CPU, RAM and heat.
 
 Back up the SQLite file while the service is stopped or by using SQLite
 online backup. Do not delete the data/paper_trades folder when updating Git.
-The Windows-encrypted token cannot be decrypted if moved to another machine.
+An old DPAPI token file may remain from an earlier setup; it is not used
+by the password-free server. Do not delete the SQLite paper database.
 
 **The new auto-paper strategy lab does automatically record eligible
 simulated entries**, when the Windows run_server.ps1 launcher enables
