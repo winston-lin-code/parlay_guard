@@ -6,7 +6,8 @@ and now enables PG_AUTO_PAPER_STRATEGIES=1 for this simulated runner.
 
 After pulling the updated main branch into your laptop's checkout, restart the
 ParlayGuard24x7 Windows task. Open /paper-ev via Tailscale or localhost,
-enter your private Paper Access Key and click Unlock / refresh. The tab
+click Refresh. No paper key is required on the private Windows/Tailscale server.
+The tab
 "Original · manual" preserves your existing manual-paper workflow and history.
 The remaining tabs automatically journal fresh positive-EV simulated trades,
 if the always-on server is running.
@@ -91,8 +92,9 @@ performance. An export downloads every auto strategy trade to CSV.
   could be outliers from model or price data errors, not genuine edges.
 - Your existing WCBB Anytime ledger remains separate and is not imported
   or double-counted in these new portfolios.
-- The Tailscale-accessible dashboard requires the Paper Access Key for
-  private wallet data and settlement actions.
+- The private laptop/Tailscale Serve dashboard has no separate paper key;
+  anyone allowed into that tailnet endpoint can edit paper history.
+  Do not expose the app through Tailscale Funnel or router port forwarding.
 
 ## Laptop update
 
