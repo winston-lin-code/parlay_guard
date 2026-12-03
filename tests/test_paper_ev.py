@@ -56,7 +56,7 @@ def test_quarter_kelly_cap_compounds_after_settlement(tmp_path):
     assert stats["wins"] == 1
     with pytest.raises(paper_ev.PaperError, match="already been settled"):
         paper_ev.settle(trade["trade_id"], "loss", path=path)
-    second = paper_ev.record(snapshot("token-two"), "clob:token-two", path=path,
+    second = paper_ev.record(snapshot("token-two", quote_time=NOW + timedelta(minutes=5)), "clob:token-two", path=path,
                              now=NOW + timedelta(minutes=5))
     assert second["stake"] == pytest.approx(2.04)
 
@@ -83,7 +83,7 @@ def test_losses_and_voids_do_not_create_profit(tmp_path):
     stats = paper_ev.dashboard(snapshot(), path)["stats"]
     assert stats["equity_at_cost"] == 98
     assert stats["settled_roi"] == pytest.approx(-1)
-    second = paper_ev.record(snapshot("two"), "clob:two", path=path,
+    second = paper_ev.record(snapshot("two", quote_time=NOW + timedelta(hours=1)), "clob:two", path=path,
                              now=NOW + timedelta(hours=1))
     paper_ev.settle(second["trade_id"], "void", path=path, now=NOW + timedelta(hours=2))
     stats = paper_ev.dashboard(snapshot(), path)["stats"]
