@@ -146,6 +146,21 @@ def candidates(snapshot, now=None):
                 if row:
                     result.append(row)
 
+    for game in snapshot.get("cs2", {}).get("games", []):
+        for side in game.get("sides", []):
+            qty, total = numeric(side.get("shares")), numeric(side.get("total_cost"))
+            price = total / qty if qty and total else None
+            row = opportunity(
+                key="us-cs2:" + str(game.get("event")) + ":" + str(side.get("name")),
+                source="Polymarket US", event=game.get("event"),
+                sport="Esports", league="CS2", title=game.get("title"),
+                market="Series winner moneyline", side=side.get("name"),
+                phase="live", starts=None, quote_utc=side.get("quote_utc"),
+                probability=side.get("probability_low"), cost=price, max_cost=total,
+                market_type="moneyline", now=now)
+            if row:
+                result.append(row)
+
     # WCBB Anytime has its own automatic paper ledger; do not count those entries
     # as new trades or silently double-count its published performance.
     return sorted({row["key"]: row for row in result}.values(),
