@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Positive EV Paper Trader | Parlay Guard</title>
+<style>
+:root{color-scheme:dark;--bg:#111b20;--panel:#1b292e;--line:#35474d;--text:#edf6f2;--muted:#a9bbb9;--green:#9df0c7;--red:#f3aaa8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif}a{color:var(--green)}
+button,input,select{font:inherit}button,select{cursor:pointer}
+main{max-width:1320px;margin:auto;padding:24px 20px 90px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:22px}
+h1{font-size:clamp(1.65rem,4vw,2.6rem);margin:4px 0}h2{margin:0;font-size:1.1rem}.muted,small{color:var(--muted)}
+nav{display:flex;gap:18px}nav a{text-decoration:none}.pill{border-radius:40px;border:1px solid var(--line);padding:4px 10px;color:var(--green);font-size:.75rem}
+.panel{border:1px solid var(--line);border-radius:13px;background:var(--panel);padding:18px;margin-top:16px}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}.metric{padding:12px;background:#152126;border-radius:10px}
+.metric strong{font-size:1.35rem;display:block}.metric small{display:block}
+.controls{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin:15px 0}.field{display:grid;gap:5px;min-width:118px}.field label{font-size:.8rem;color:var(--muted)}
+select,input,.btn{padding:9px 11px;color:var(--text);border:1px solid var(--line);border-radius:7px;background:#152126}
+input[type="search"]{min-width:180px}.btn{background:#314a42;white-space:nowrap}.btn:hover{border-color:var(--green)}.btn:disabled{opacity:.45;cursor:default}.btn.primary{color:#12261e;background:var(--green);font-weight:700}
+.table-wrap{overflow:auto}table{border-collapse:collapse;width:100%;min-width:850px}th{text-align:left;color:var(--muted);font-weight:600;white-space:nowrap;font-size:.8rem}
+th,td{padding:11px 9px;border-bottom:1px solid var(--line);vertical-align:middle}td{font-size:.9rem}.secondary{display:block;color:var(--muted);font-size:.76rem}
+.positive{color:var(--green)}.negative{color:var(--red)}.empty{color:var(--muted);padding:26px 4px}
+.status{min-height:22px;color:var(--muted);font-size:.88rem}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+@media(max-width:620px){main{padding-inline:12px}.panel{padding:12px}.controls{gap:7px}.field{flex:1 1 140px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><nav><a href="/">Dashboard</a><a href="/inplay">Live Scanner</a><a href="/portfolio">Portfolio</a></nav>
+<h1>All-sports positive EV</h1><p class="muted">Paper-only trading · Estimated fills · Historical ROI</p></div>
+<span class="pill">NO REAL ORDERS</span>
+</header>
+<p class="status" id="status" role="status">Loading current quotes and paper history…</p>
+<section class="panel" aria-label="Paper bankroll">
+<h2>Paper bankroll</h2>
+<div class="metrics" id="stats"></div>
+<p class="muted">Open trades reserve cash. Equity holds open positions at cost until settlement. Settled ROI excludes voids. Settlements are manually confirmed, not automatically verified.</p>
+</section>
+<section class="panel">
+<h2>Live positive-EV opportunities</h2>
+<div class="controls">
+<div class="field"><label for="sport">Sport / league</label><select id="sport"><option value="">All sports</option></select></div>
+<div class="field"><label for="market">Market</label><select id="market"><option value="">All markets</option><option value="moneyline">Moneyline</option><option value="spreads">Spread</option><option value="totals">Total</option></select></div>
+<div class="field"><label for="order">Sort</label><select id="order"><option value="ev-desc">Highest EV</option><option value="ev-asc">Lowest EV</option><option value="date-asc">Date: earliest</option><option value="date-desc">Date: latest</option><option value="prob-desc">Highest model probability</option></select></div>
+<div class="field"><label for="query">Search</label><input id="query" type="search" placeholder="Team, matchup, league"></div>
+</div>
+<div class="controls">
+<div class="field"><label for="min-ev">Paper trade EV floor</label><select id="min-ev"><option value="0">Any positive EV</option><option value="5">+5% or more</option></select></div>
+<div class="field"><label for="cap">Quarter-Kelly maximum</label><select id="cap"><option value="1">1% per trade</option><option selected value="2">2% per trade</option><option value="5">5% per trade</option><option value="none">Uncapped</option></select></div>
+<div class="field"><label for="key">Remote paper access key</label><input id="key" type="password" autocomplete="off" placeholder="If configured"></div>
+<div class="field"><label>&nbsp;</label><button class="btn" id="refresh" type="button">Refresh now</button></div>
+</div>
+<p class="muted">Quarter-Kelly uses model probability minus 5 percentage points. A 5% daily new-stake limit and observed quote-size limits also apply, even when Kelly is uncapped. Only fresh quotes appear. International CLOB prices are based on sampled $10 book depth, not guaranteed fills.</p>
+<div class="table-wrap"><table><thead><tr>
+<th>Sport · game</th><th>Market / selection</th><th>Game date</th><th>Model</th><th>Effective cost</th><th>Screened EV</th><th>Source</th><th>Action</th>
+</tr></thead><tbody id="candidates"><tr><td colspan="8" class="empty">Waiting for fresh quotes…</td></tr></tbody></table></div>
+<p class="muted" id="candidate-count"></p>
+</section>
+<section class="panel">
+<h2>Paper trade history</h2>
+<div class="controls">
+<div class="field"><label for="history-sport">Sport / league</label><select id="history-sport"><option value="">All sports</option></select></div>
+<div class="field"><label for="history-status">Status</label><select id="history-status"><option value="">All statuses</option><option value="open">Open</option><option value="win">Won</option><option value="loss">Lost</option><option value="void">Voided</option></select></div>
+<div class="field"><label for="history-order">Sort</label><select id="history-order"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="ev">Highest entry EV</option></select></div>
+</div>
+<div class="table-wrap"><table><thead><tr><th>Entered</th><th>Sport · market</th><th>Selection</th><th>EV at entry</th><th>Stake</th><th>Status</th><th>Net P&amp;L</th><th>Paper result</th></tr></thead>
+<tbody id="history"><tr><td colspan="8" class="empty">No paper history yet.</td></tr></tbody></table></div>
+<p class="muted">WCBB Anytime has a separate automatic paper ledger; its performance is available in the Live Scanner and is not double-counted here.</p>
+</section>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const money=n=>Number.isFinite(Number(n))?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(Number(n)):'—';
+const pct=n=>Number.isFinite(Number(n))?(100*Number(n)).toFixed(1)+'%':'—';
+const when=x=>x?new Date(x).toLocaleString(undefined,{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'}):'—';
+let data={opportunities:[],history:[],stats:{}},busy=false;
+function el(tag,value,cls){const n=document.createElement(tag);if(value!==undefined&&value!==null)n.textContent=String(value);if(cls)n.className=cls;return n;}
+function option(sel,value,label){const o=el('option',label);o.value=value;sel.append(o);}
+function updateOptions(id,items){const n=$(id),old=n.value;n.replaceChildren();option(n,'','All sports');[...new Set(items.filter(Boolean))].sort().forEach(v=>option(n,v,v));n.value=[...n.options].some(o=>o.value===old)?old:'';}
+function date(r){return Date.parse(r.start_utc||r.quote_utc||r.opened_utc||0)||0;}
+function blank(message){const tr=el('tr'),td=el('td',message,'empty');td.colSpan=8;tr.append(td);return tr;}
+function metric(label,value){const x=el('div',null,'metric');x.append(el('small',label),el('strong',value));return x;}
+function renderStats(){const s=data.stats;$('stats').replaceChildren(
+ metric('Equity at cost',money(s.equity_at_cost)),metric('Available cash',money(s.available_cash)),
+ metric('Open stake',money(s.open_stake)),metric('Realized P&L',money(s.realized_pnl)),
+ metric('Bankroll return',pct(s.bankroll_return)),metric('Settled ROI',s.settled_roi===null?'—':pct(s.settled_roi)),
+ metric('Win–Loss–Void',(s.wins||0)+'–'+(s.losses||0)+'–'+(s.voids||0)),
+ metric('Open trades',s.open||0),metric('Max realized drawdown',pct(s.max_realized_drawdown)));}
+function drawCandidates(){
+ const league=$('sport').value,type=$('market').value,q=$('query').value.trim().toLowerCase(),order=$('order').value;
+ const floor=Number($('min-ev').value)/100;
+ const rows=data.opportunities.filter(r=>(!league||r.league===league)&&(!type||r.market_type===type)
+   &&r.screened_ev>=floor&&(!q||[r.title,r.league,r.side,r.market].join(' ').toLowerCase().includes(q)));
+ rows.sort((a,b)=>order==='ev-asc'?a.screened_ev-b.screened_ev:order==='date-asc'?date(a)-date(b):order==='date-desc'?date(b)-date(a):order==='prob-desc'?b.probability-a.probability:b.screened_ev-a.screened_ev);
+ const seen=new Set(data.history.map(r=>r.opportunity_key));
+ const rendered=rows.map(r=>{
+   const tr=el('tr'),game=el('td'),pick=el('td'),action=el('td');
+   game.append(el('strong',r.league),el('small',r.title,'secondary'));
+   pick.append(el('strong',r.side),el('small',r.market,'secondary'));
+   const button=el('button',seen.has(r.key)?'Recorded':'Paper wager','btn primary');
+   button.type='button';button.disabled=busy||seen.has(r.key);button.addEventListener('click',()=>record(r));action.append(button);
+   if(r.url&&/^https:\/\/(polymarket\.com|polymarket\.us)\//.test(r.url)){
+      const link=el('a','View market','secondary');link.href=r.url;link.target='_blank';link.rel='noopener noreferrer';action.append(link);
+   }
+   tr.append(game,pick,el('td',when(r.start_utc||r.quote_utc)),el('td',pct(r.probability)),
+     el('td',money(r.unit_cost)+' / $1'),el('td','+'+pct(r.screened_ev),'positive'),el('td',r.source),action);
+   return tr;
+ });
+ $('candidates').replaceChildren(...(rendered.length?rendered:[blank('No fresh positive-EV opportunities match your filters.')]));
+ $('candidate-count').textContent=rows.length+' qualifying markets shown · automatic refresh every 12 seconds.';
+}
+function drawHistory(){
+ const league=$('history-sport').value,status=$('history-status').value,order=$('history-order').value;
+ const rows=data.history.filter(r=>(!league||r.league===league)&&(!status||r.status===status));
+ rows.sort((a,b)=>order==='ev'?b.ev-a.ev:order==='oldest'?date(a)-date(b):date(b)-date(a));
+ const rendered=rows.map(r=>{
+    const tr=el('tr'),title=el('td'),pick=el('td'),actions=el('td');
+    title.append(el('strong',r.league),el('small',r.market,'secondary'));
+    pick.append(el('strong',r.side),el('small',r.title,'secondary'));
+    if(r.status==='open')for(const outcome of ['win','loss','void']){
+      const btn=el('button',outcome==='void'?'Void':outcome==='win'?'Win':'Loss','btn');
+      btn.type='button';btn.disabled=busy;btn.style.marginRight='4px';btn.addEventListener('click',()=>settle(r,outcome));actions.append(btn);
+    }else actions.append(el('small',when(r.settled_utc)));
+    tr.append(el('td',when(r.opened_utc)),title,pick,el('td','+'+pct(r.ev)),el('td',money(r.stake)),
+      el('td',r.status),el('td',r.realized_pnl===null?'Pending':money(r.realized_pnl),
+      r.realized_pnl<0?'negative':'positive'),actions);
+    return tr;
+ });
+ $('history').replaceChildren(...(rendered.length?rendered:[blank('No paper trades match your filters.')]));
+}
+function draw(){updateOptions('sport',data.opportunities.map(r=>r.league));updateOptions('history-sport',data.history.map(r=>r.league));renderStats();drawCandidates();drawHistory();}
+async function load(silent=false){
+ try{const r=await fetch('/api/paper-ev',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
+ data=await r.json();draw();if(!silent)$('status').textContent='Paper history loaded. Only fresh prices are displayed.';}
+ catch(e){$('status').textContent='Unable to load paper board: '+e.message;}
+}
+async function write(url,payload){
+ const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-Paper-Key':$('key').value},
+   body:JSON.stringify(payload),cache:'no-store'});
+ const result=await response.json();if(!response.ok)throw Error(result.detail||('HTTP '+response.status));return result;
+}
+async function record(r){
+ if(busy||!confirm('Record an assumed Quarter-Kelly paper wager on '+r.side+' in '+r.league+'? No real order is placed.'))return;
+ busy=true;drawCandidates();
+ try{const x=await write('/api/paper-ev/trades',{key:r.key,cap:$('cap').value,min_ev:Number($('min-ev').value)});
+ $('status').textContent='Paper trade #'+x.trade_id+' recorded · '+money(x.stake)+' reserved. No real order.';await load(true);}
+ catch(e){$('status').textContent=e.message;}finally{busy=false;draw();}
+}
+async function settle(r,outcome){
+ if(busy||!confirm('Confirm '+outcome.toUpperCase()+' for '+r.side+'? Settlement cannot be undone here.'))return;
+ busy=true;drawHistory();
+ try{const x=await write('/api/paper-ev/trades/'+r.id+'/settle',{outcome});
+ $('status').textContent='Trade #'+r.id+' settled '+x.status+' · P&L '+money(x.realized_pnl);await load(true);}
+ catch(e){$('status').textContent=e.message;}finally{busy=false;draw();}
+}
+for(const id of ['sport','market','order','query','min-ev'])$(id).addEventListener('input',drawCandidates);
+for(const id of ['history-sport','history-status','history-order'])$(id).addEventListener('input',drawHistory);
+$('refresh').addEventListener('click',()=>load());
+load();setInterval(()=>{if(!busy)load(true);},12000);
+</script></body></html>
