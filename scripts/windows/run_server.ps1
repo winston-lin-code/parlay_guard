@@ -27,6 +27,7 @@ $env:PYTHONUNBUFFERED = '1'
 $env:PG_DISABLE_AUTO_REFRESH = '0'
 $env:PARLAY_GUARD_US_ORDERS = '0'
 $env:PG_ENABLE_PAPER_AUTO = '0'
+$env:PG_AUTO_PAPER_STRATEGIES = '1' # only simulated independent strategy orders
 $env:PG_PAPER_EV_ALLOW_LOCAL = '0'
 if (-not $env:PG_MAX_GAMES) { $env:PG_MAX_GAMES = '6' }
 
@@ -35,7 +36,7 @@ New-Item -Path $logDir -ItemType Directory -Force | Out-Null
 Set-Location $root
 
 Write-Host 'Parlay Guard private server: http://127.0.0.1:8000/paper-ev'
-Write-Host 'Single worker; no reload; real-money order API disabled.'
+Write-Host 'Single worker; no reload; real-money orders disabled; auto-paper strategy lab enabled.'
 Write-Host "Logs: $logDir"
 while ($true) {
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
