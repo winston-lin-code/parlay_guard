@@ -421,12 +421,21 @@ def paper_ev_page():
                         headers={"Cache-Control": "no-store"})
 
 
+def authorize_private_paper(request: Request):
+    paper_ev.require_access(
+        request.client.host if request.client else "",
+        request.headers.get("x-paper-key", ""),
+        host=request.headers.get("host", ""),
+        origin=request.headers.get("origin", ""),
+        fetch_site=request.headers.get("sec-fetch-site", ""),
+    )
+
+
 @router.get("/api/paper-ev")
 def paper_ev_dashboard(request: Request):
     view = paper_ev.dashboard(scanner.read())
     try:
-        paper_ev.require_write(request.client.host if request.client else "",
-                               request.headers.get("x-paper-key", ""))
+        authorize_private_paper(request)
     except paper_ev.PaperError:
         # Public EV quotes are safe to browse, but paper bankroll/history is private.
         view["history"] = []
@@ -438,8 +447,7 @@ def paper_ev_dashboard(request: Request):
 @router.get("/api/paper-ev/history.csv")
 def paper_ev_history_csv(request: Request):
     try:
-        paper_ev.require_write(request.client.host if request.client else "",
-                               request.headers.get("x-paper-key", ""))
+        authorize_private_paper(request)
     except paper_ev.PaperError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from None
     return Response(
@@ -452,8 +460,7 @@ def paper_ev_history_csv(request: Request):
 @router.post("/api/paper-ev/trades")
 async def paper_ev_record(request: Request):
     try:
-        paper_ev.require_write(request.client.host if request.client else "",
-                               request.headers.get("x-paper-key", ""))
+        authorize_private_paper(request)
         if int(request.headers.get("content-length", "0")) > 4096:
             raise paper_ev.PaperError("Request too large.")
         payload = await request.json()
@@ -471,8 +478,7 @@ async def paper_ev_record(request: Request):
 @router.post("/api/paper-ev/trades/{trade_id}/settle")
 async def paper_ev_settle(trade_id: int, request: Request):
     try:
-        paper_ev.require_write(request.client.host if request.client else "",
-                               request.headers.get("x-paper-key", ""))
+        authorize_private_paper(request)
         if int(request.headers.get("content-length", "0")) > 4096:
             raise paper_ev.PaperError("Request too large.")
         payload = await request.json()
@@ -489,8 +495,7 @@ async def paper_ev_settle(trade_id: int, request: Request):
 @router.get("/api/paper-ev/strategies")
 def auto_paper_dashboard(request: Request, strategy: str = "all_kelly"):
     try:
-        paper_ev.require_write(request.client.host if request.client else "",
-                               request.headers.get("x-paper-key", ""))
+        authorize_private_paper(request)
         return JSONResponse(paper_strategies.dashboard(strategy),
                             headers={"Cache-Control": "no-store"})
     except paper_ev.PaperError as exc:
@@ -500,8 +505,7 @@ def auto_paper_dashboard(request: Request, strategy: str = "all_kelly"):
 @router.post("/api/paper-ev/strategies/settings")
 async def auto_paper_settings(request: Request):
     try:
-        paper_ev.require_write(request.client.host if request.client else "",
-                               request.headers.get("x-paper-key", ""))
+        authorize_private_paper(request)
         if int(request.headers.get("content-length", "0")) > 2048:
             raise paper_ev.PaperError("Request too large.")
         payload = await request.json()
@@ -517,8 +521,7 @@ async def auto_paper_settings(request: Request):
 @router.post("/api/paper-ev/strategies/{trade_id}/settle")
 async def auto_paper_settle(trade_id: int, request: Request):
     try:
-        paper_ev.require_write(request.client.host if request.client else "",
-                               request.headers.get("x-paper-key", ""))
+        authorize_private_paper(request)
         if int(request.headers.get("content-length", "0")) > 2048:
             raise paper_ev.PaperError("Request too large.")
         payload = await request.json()
@@ -534,8 +537,7 @@ async def auto_paper_settle(trade_id: int, request: Request):
 @router.get("/api/paper-ev/strategies/export.csv")
 def auto_paper_export(request: Request):
     try:
-        paper_ev.require_write(request.client.host if request.client else "",
-                               request.headers.get("x-paper-key", ""))
+        authorize_private_paper(request)
     except paper_ev.PaperError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from None
     return Response(paper_strategies.csv_export(), media_type="text/csv",
