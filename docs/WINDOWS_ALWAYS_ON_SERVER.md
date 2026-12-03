@@ -122,9 +122,12 @@ Back up the SQLite file while the service is stopped or by using SQLite
 online backup. Do not delete the data/paper_trades folder when updating Git.
 The Windows-encrypted token cannot be decrypted if moved to another machine.
 
-**Hosting 24/7 does not automatically enter every paper opportunity.**
-The existing Paper EV page requires clicking Paper wager and manually
-confirming Win/Loss/Void results. The older WCBB Anytime has a separate ledger.
+**The new auto-paper strategy lab does automatically record eligible
+simulated entries**, when the Windows run_server.ps1 launcher enables
+PG_AUTO_PAPER_STRATEGIES=1. The Original manual tab still requires clicking
+Paper wager. Both manual and automatic portfolios require manually confirmed
+settlement for now. See docs/AUTO_PAPER_STRATEGIES.md. The older WCBB Anytime
+has a separate ledger.
 
 For a server that is not reachable, check newest error log and port 8000.
 For phone errors, check localhost first, then Tailscale Serve and unattended
