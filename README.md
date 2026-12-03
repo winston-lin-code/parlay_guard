@@ -4,7 +4,9 @@
 
 The spare-laptop setup (startup task, crash restarts, encrypted paper key, and
 Tailscale phone access) is documented in [Windows 24/7 hosting](docs/WINDOWS_ALWAYS_ON_SERVER.md).
-It serves `/paper-ev` with no real-money orders.
+It serves `/paper-ev` with no real-money orders. The [automatic paper strategy
+lab](docs/AUTO_PAPER_STRATEGIES.md) now provides independently simulated
+all-positive-EV, thresholded EV, fixed-stake and Quarter-Kelly experiments.
 
 
 An end-to-end Python portfolio project that converts NBA historical game logs into **pregame** features, trains and evaluates a baseline NBA winner model, and compares estimated probabilities with **manually entered** prediction-market prices. It does **not** place trades or guarantee an edge.
