@@ -1,7 +1,7 @@
 """Automatic PAPER-ONLY parallel strategy experiments on fresh Parlay Guard EV quotes.
 
 Never connects to an exchange or places real orders. Each strategy has a separate
-$100 virtual wallet and auditable SQLite history. Settlements require confirmation.
+$100 virtual wallet and auditable SQLite history. Final score results may be settled automatically when explicitly enabled.
 """
 from __future__ import annotations
 
@@ -280,7 +280,13 @@ def dashboard(strategy_id="all_kelly", path=None):
             "trades": len(sample), "settled": sum(r["status"] in ("win", "loss", "half") for r in sample),
             "net_pnl": gain, "settled_roi": gain / invested if invested else None,
         }
+    # A separate worker settles qualifying finished scores; independent of
+    # whether automatic entry recording has been paused.
+    from . import paper_auto_settlement
+    auto_results = paper_auto_settlement.status(path)
     return {
+        "auto_settlement_configured": os.getenv("PG_PAPER_AUTO_SETTLE") == "1",
+        "auto_settlement": auto_results,
         "paper_only": True, "autocapture_configured": os.getenv("PG_AUTO_PAPER_STRATEGIES") == "1",
         "enabled": bool(setting["enabled"]), "last_scan_utc": setting["last_scan_utc"],
         "last_candidates": setting["last_candidates"], "last_inserted": setting["last_inserted"],

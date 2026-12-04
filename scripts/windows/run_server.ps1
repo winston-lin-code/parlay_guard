@@ -20,6 +20,7 @@ $env:PG_DISABLE_AUTO_REFRESH = '0'
 $env:PARLAY_GUARD_US_ORDERS = '0'
 $env:PG_ENABLE_PAPER_AUTO = '0'
 $env:PG_AUTO_PAPER_STRATEGIES = '1' # only simulated independent strategy orders
+$env:PG_PAPER_AUTO_SETTLE = '1' # ESPN final-score based, paper-only results; no exchange orders
 $env:PG_PAPER_EV_ALLOW_LOCAL = '0'
 if (-not $env:PG_MAX_GAMES) { $env:PG_MAX_GAMES = '6' }
 
