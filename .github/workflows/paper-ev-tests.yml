@@ -27,7 +27,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install pytest
-        run: python -m pip install pytest
+        run: python -m pip install pytest requests
       - name: Compile Python
         run: python -m compileall -q src/paper_ev.py src/paper_strategies.py src/paper_auto_settlement.py src/inplay_api.py
       - name: Validate browser JavaScript syntax
