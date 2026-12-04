@@ -280,6 +280,8 @@ def open_selections(path=None):
     for row in manual + auto:
         key = row["opportunity_key"]
         if key in grouped:
+            if grouped[key].get("conflict"):
+                continue
             fields = ("event", "league", "title", "market", "market_type", "side")
             if any(str(row[f]) != str(grouped[key][f]) for f in fields):
                 # Don't grade a source key linked to inconsistent market details.
