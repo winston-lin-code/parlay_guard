@@ -95,7 +95,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 <h2>Results by sport</h2>
 <div class="table-wrap"><table><thead><tr><th>League</th><th>Trades</th><th>Settled</th><th>Net P&amp;L</th><th>Settled ROI</th></tr></thead><tbody id="strategy-sports"></tbody></table></div>
 <h2>Auto-paper trade history</h2>
-<p class="muted">Choose Win, Loss, Void or Half only after verifying market resolution. Confirming one exact selection settles its copies across all strategy wallets. No real wagers are created.</p>
+<p class="muted">Final scoreboards settle clearly matched full-game paper markets automatically when the result worker is enabled. Ambiguous or unsupported contracts remain open for manual review. Manual Win/Loss/Void/Half remains available; score-derived results may differ from official exchange settlement. No real wagers are created.</p>
 <div class="table-wrap"><table><thead><tr><th>Opened</th><th>League · market</th><th>Side</th><th>Confidence</th><th>EV</th><th>Tier</th><th>Stake</th><th>Status</th><th>P&amp;L</th><th>Settle</th></tr></thead><tbody id="strategy-history"></tbody></table></div>
 </section>
 </main>
@@ -257,7 +257,14 @@ function renderStrategy(){
  $('auto-status').textContent=(live?'Auto-paper recording is ON':strategyData.autocapture_configured?'Auto-paper recording paused':'Auto runner is OFF; enable PG_AUTO_PAPER_STRATEGIES=1 on the server')+
    ' · Last scan '+when(strategyData.last_scan_utc)+
    ' · Last snapshot '+strategyData.last_candidates+' qualifying quotes, '+strategyData.last_inserted+' simulated entries'+
-   (strategyData.last_error?' · Error: '+strategyData.last_error:'');
+   (strategyData.last_error?' · Error: '+strategyData.last_error:'')+
+   ' · Results '+(strategyData.auto_settlement_configured?'AUTO':'OFF')+
+   ' · Checked '+when(strategyData.auto_settlement?.checked_utc)+
+   ' · Last pass '+(strategyData.auto_settlement?.settled_selections||0)+' selections / '+
+      (strategyData.auto_settlement?.settled_copies||0)+' portfolio copies settled'+
+   ' · Pending '+(strategyData.auto_settlement?.pending_selections||0)+
+   ' · Review '+(strategyData.auto_settlement?.review_selections||0)+
+   (strategyData.auto_settlement?.last_error?' · Result-source error: '+strategyData.auto_settlement.last_error:'');
  $('strategy-metrics').replaceChildren(
    strategyMetric('Equity at cost',money(stats.equity_at_cost)),
    strategyMetric('Available cash',money(stats.available_cash)),
