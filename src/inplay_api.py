@@ -24,7 +24,7 @@ from .halftime_paper import LEAGUES as HALFTIME_LEAGUES, screen_halftime
 from .tennis_live import ITF_LEAGUES, observe_first_set_break, tennis_projection
 from .tennis_wager import SCORE_MAX_AGE as ITF_SCORE_MAX_AGE, fresh as fresh_itf_score
 from .us_wager import BOOK_MAX_AGE
-from . import cs2_live_ev, pro_live_ev, wcbb_anytime, paper_ev, paper_strategies
+from . import cs2_live_ev, pro_live_ev, wcbb_anytime, paper_ev, paper_strategies, paper_auto_settlement
 from .pro_halftime_orders import LIVE_STAKE
 
 router = APIRouter()
@@ -118,6 +118,8 @@ class ScanState:
                  (self.league_live_loop, "cfb", scan_college_live, "cfb"))
         if os.getenv("PG_AUTO_PAPER_STRATEGIES") == "1":
             tasks += ((self.auto_paper_loop,),)
+        if os.getenv("PG_PAPER_AUTO_SETTLE") == "1":
+            tasks += ((self.paper_settlement_loop,),)
         for target, *args in tasks:
             worker = threading.Thread(target=target, args=args, daemon=True)
             worker.start()
@@ -141,6 +143,17 @@ class ScanState:
                 except (sqlite3.Error, OSError):
                     pass
             self.stop.wait(max(3, 12 - (time.monotonic() - started)))
+
+    def paper_settlement_loop(self):
+        """Refresh final-score paper results independently of new paper entries."""
+        while not self.stop.is_set():
+            started = time.monotonic()
+            try:
+                paper_auto_settlement.run_once()
+            except (sqlite3.Error, OSError, ValueError, TypeError, KeyError) as exc:
+                # Leave all paper positions open if settlement cannot be verified.
+                print(f"Paper result poll unavailable: {type(exc).__name__}: {exc}", flush=True)
+            self.stop.wait(max(5, paper_auto_settlement.POLL_SECONDS - (time.monotonic() - started)))
 
     def live_loop(self):
         while not self.stop.is_set():
