@@ -77,7 +77,54 @@ before choosing an outcome.
 
 Dashboard metrics include separate bankroll balances, cash available,
 open risk, settled ROI, bankroll return, trade history, and by-sport
-performance. An export downloads every auto strategy trade to CSV.
+performance. New entries have a **Sizing** detail on the stake cell.
+It records model and screened probabilities, effective quote cost, raw
+Kelly, bankroll basis, profile sizing and each remaining limit at entry.
+The binding limit explains the final stake, which is rounded down to
+cents. Older rows may lack these inputs. The full CSV export includes
+the same breakdown JSON when available.
+
+### High Tier sizing example
+
+At 86.5% screened probability and +17.9% screened EV, the implied
+effective cost is about 73.37¢ per $1 payout. Full Kelly is 49.31%,
+quarter Kelly is 12.33%, and High Tier weighted Kelly uses half of
+that (6.16%) before its profile cap. At $106.02 equity at cost and
+$100.72 cash, the weighted or compounded tier stake is $2.12 before
+any tighter portfolio or quote limit. Fixed High Tier sizes at $2.
+The US halftime quote cap is $2. If $5.23 has already been staked on
+the Eastern day, only $0.071 remains under the 5% daily limit, so an
+otherwise larger stake becomes $0.07. The quote cap can also bind.
+
+The tier and eligibility checks allow for floating-point error at the
+published cutoffs. For example, subtracting the five-point haircut
+from 85% can produce a stored value just below 80%. A qualifying
+15%-EV trade at that boundary used to land in Medium.
+
+### Historical sizing audit
+
+From the repository root, use the full auto-paper SQLite journal or the
+dashboard's **Export all strategy trades CSV**. Each command writes a new
+JSON file and refuses an existing output path.
+
+    python -m research.paper_stake_audit --db data/paper_trades/all_sports_ev.sqlite3 --output paper_stake_comparison.json
+    python -m research.paper_stake_audit --csv strategy_history.csv --output paper_stake_comparison.json
+
+The journal opens read-only. The report gives the original paper stake,
+historical paper outcome and P&L, hypothetical stake and P&L, input hash,
+and wallet-level P&L, settled ROI, and settlement-time drawdown. Replay
+includes all tiers to account for daily budget and open risk, with a
+separate High Tier comparison. Settlements release simulated risk at
+their recorded timestamps. Entries with identical timestamps precede
+settlements at that timestamp, and entry IDs preserve order.
+
+Historical gaps limit the comparison to journaled entries. Uncaptured
+signals cannot be reconstructed. Before sizing was logged, legacy CLOB
+and US halftime use their original $10 and $2 source caps. For pro
+halftime and CS2, the original paper stake serves as a conservative upper
+bound when quote depth is missing. The report records which cap was used.
+Original and replayed fills both represent paper estimates. Actual
+exchange fills are outside this journal and replay.
 
 ## Limits of the experiment
 

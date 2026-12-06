@@ -6,6 +6,7 @@ $100 virtual wallet and auditable SQLite history. Final score results may be set
 from __future__ import annotations
 
 import csv
+import json
 import math
 import os
 from datetime import datetime, timezone
@@ -35,6 +36,7 @@ COLUMNS = (
     "market", "market_type", "side", "source", "phase", "quote_utc", "opened_utc",
     "probability", "screened_probability", "price", "ev", "stake",
     "sizing", "tier", "status", "payout", "realized_pnl", "settled_utc",
+    "stake_breakdown",
 )
 
 
@@ -54,7 +56,7 @@ def init(db):
         probability REAL NOT NULL, screened_probability REAL NOT NULL,
         price REAL NOT NULL, ev REAL NOT NULL, stake REAL NOT NULL,
         sizing TEXT NOT NULL, tier TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open',
-        payout REAL, realized_pnl REAL, settled_utc TEXT,
+        payout REAL, realized_pnl REAL, settled_utc TEXT, stake_breakdown TEXT,
         UNIQUE(strategy_id, opportunity_key)
     )""")
     db.execute("CREATE INDEX IF NOT EXISTS auto_strategy_by_date ON auto_strategy_trades(strategy_id, opened_utc)")
@@ -64,16 +66,20 @@ def init(db):
         last_inserted INTEGER NOT NULL DEFAULT 0, last_error TEXT
     )""")
     db.execute("INSERT OR IGNORE INTO auto_strategy_settings(id, enabled) VALUES (1,1)")
+    # The write above serializes this migration even for callers without BEGIN IMMEDIATE.
+    if not any(col["name"] == "stake_breakdown" for col in db.execute(
+            "PRAGMA table_info(auto_strategy_trades)")):
+        db.execute("ALTER TABLE auto_strategy_trades ADD COLUMN stake_breakdown TEXT")
 
 
 def tier(row):
     """The two conditions are conjunctive: BOTH model confidence and EV qualify."""
     p, ev = row["screened_probability"], row["screened_ev"]
-    if p >= .90 and ev >= .25:
+    if p + 1e-12 >= .90 and ev + 1e-12 >= .25:
         return "elite", 3
-    if p >= .80 and ev >= .15:
+    if p + 1e-12 >= .80 and ev + 1e-12 >= .15:
         return "high", 2
-    if p >= .65 and ev >= .05:
+    if p + 1e-12 >= .65 and ev + 1e-12 >= .05:
         return "medium", 1
     return "low", 0
 
@@ -81,36 +87,71 @@ def tier(row):
 def eligible(strategy, row):
     return (row["screened_ev"] > 0
             and row["screened_ev"] + 1e-12 >= strategy["min_ev"]
-            and row["screened_probability"] >= strategy.get("min_conf", 0))
+            and row["screened_probability"] + 1e-12 >= strategy.get("min_conf", 0))
 
 
 def stake_size(strategy, row, equity):
     """Proposed paper stake before daily/position/quote-depth limits."""
+    sizing = proposed_stake(strategy, row, equity)
+    return sizing["proposed"], sizing["tier"]
+
+
+def proposed_stake(strategy, row, equity):
     if not eligible(strategy, row) or equity <= 0:
-        return 0.0, "none"
+        return {"proposed": 0.0, "tier": "none"}
     level, index = tier(row)
     mode = strategy["mode"]
     p, cost = row["screened_probability"], row["unit_cost"]
-    quarter = .25 * max(0, (p - cost) / (1 - cost))
+    full = max(0, (p - cost) / (1 - cost))
+    quarter = .25 * full
+    weight = 1.
+    basis = equity
+    profile_cap = None
     if mode == "flat":
         raw = 2.0
     elif mode == "percent":
         raw = equity * .01
     elif mode == "kelly_initial":
-        raw = min(.02, quarter) * BASE
-        raw = min(raw, .02 * equity)  # conservative equity-based backstop
+        basis = BASE
+        raw = quarter * basis
+        profile_cap = .02 * min(BASE, equity)
     elif mode == "kelly":
-        raw = min(.02, quarter) * equity
+        raw = quarter * equity
+        profile_cap = .02 * equity
     elif mode == "tier_fixed":
         raw = (.50, 1., 2., 3.)[index]
     elif mode == "tier_percent":
         raw = (.005, .01, .02, .03)[index] * equity
     elif mode == "tier_kelly":
-        raw = min((.005, .01, .02, .03)[index], quarter * (.10, .25, .50, .75)[index]) * equity
+        weight = (.10, .25, .50, .75)[index]
+        raw = quarter * weight * equity
+        profile_cap = (.005, .01, .02, .03)[index] * equity
     else:
         raise ValueError("Unsupported paper strategy")
     # All strategies share a maximum of 3% per trade; individual profiles may use less.
-    return min(raw, .03 * equity), level
+    return {"tier": level, "mode": mode, "kelly_full": full, "kelly_quarter": quarter,
+            "kelly_weight": weight, "bankroll_basis": basis, "before_caps": raw,
+            "profile_cap": profile_cap, "global_cap": .03 * equity,
+            "proposed": min(raw, .03 * equity, profile_cap if profile_cap is not None else raw)}
+
+
+def stake_breakdown(strategy, row, equity, cash, used_today, open_cost):
+    sizing = proposed_stake(strategy, row, equity)
+    limits = {
+        "profile sizing": sizing["proposed"],
+        "available cash": max(0., cash),
+        "daily budget remaining": max(0., DAILY_LIMIT * equity - used_today),
+        "open exposure remaining": max(0., OPEN_LIMIT * equity - open_cost),
+        "quote cap": row["max_quote_cost"],
+    }
+    maximum = min(limits.values())
+    return {**sizing, "model_probability": row["probability"],
+            "screened_probability": row["screened_probability"], "unit_cost": row["unit_cost"],
+            "screened_ev": row["screened_ev"], "equity_at_cost": equity,
+            "used_today": used_today, "open_cost": open_cost, "limits": limits,
+            "binding_limits": [key for key, value in limits.items()
+                               if math.isclose(value, maximum, rel_tol=0, abs_tol=1e-9)],
+            "before_rounding": maximum, "stake": math.floor((maximum + 1e-9) * 100) / 100}
 
 
 def _by_strategy(db, strategy_id):
@@ -180,24 +221,22 @@ def tick(snapshot, path=None, now=None):
                 for row in opportunities:
                     if row["key"] in existing or not eligible(s, row):
                         continue
-                    proposed, level = stake_size(s, row, equity)
-                    budget = max(0., DAILY_LIMIT * equity - used_today)
-                    exposure = max(0., OPEN_LIMIT * equity - open_cost)
-                    maximum = min(proposed, cash, budget, exposure, row["max_quote_cost"])
-                    stake = math.floor((maximum + 1e-9) * 100) / 100
+                    breakdown = stake_breakdown(s, row, equity, cash, used_today, open_cost)
+                    stake = breakdown["stake"]
                     if stake < .01:
                         continue
                     db.execute("""INSERT INTO auto_strategy_trades (
                         strategy_id, opportunity_key, event, sport, league, title, market,
                         market_type, side, source, phase, quote_utc, opened_utc,
                         probability, screened_probability, price, ev, stake,
-                        sizing, tier, status
-                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'open')""",
+                        sizing, tier, stake_breakdown, status
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'open')""",
                         (s["id"], row["key"], row["event"], row["sport"], row["league"],
                          row["title"], row["market"], row["market_type"], row["side"],
                          row["source"], row["phase"], row["quote_utc"], now.isoformat(),
                          row["probability"], row["screened_probability"], row["unit_cost"],
-                         row["screened_ev"], stake, s["mode"], level))
+                         row["screened_ev"], stake, s["mode"], breakdown["tier"],
+                         json.dumps(breakdown)))
                     inserted += 1
                     existing.add(row["key"])
                     used_today += stake
@@ -284,6 +323,9 @@ def dashboard(strategy_id="all_kelly", path=None):
     # whether automatic entry recording has been paused.
     from . import paper_auto_settlement
     auto_results = paper_auto_settlement.status(path)
+    for row in rows[:300]:
+        if row["stake_breakdown"]:
+            row["stake_breakdown"] = json.loads(row["stake_breakdown"])
     return {
         "auto_settlement_configured": os.getenv("PG_PAPER_AUTO_SETTLE") == "1",
         "auto_settlement": auto_results,
