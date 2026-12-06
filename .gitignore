@@ -3,7 +3,8 @@
 *.csv
 *.feather
 *.arrow
-
+data/wcbb/raw/
+data/wcbb/backtest/
 # Downloaded NBA data
 data/nba/play_by_play/
 data/polymarket/data/
