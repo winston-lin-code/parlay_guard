@@ -2,8 +2,10 @@
 <#
   Resilient single-worker Parlay Guard server launcher for Windows Task Scheduler.
   Runs only on 127.0.0.1; Tailscale Serve provides private remote HTTPS access.
-  It never enables real-money orders.
+  Real-money orders require the explicit -LiveHalftime switch.
 #>
+param([switch]$LiveHalftime)
+
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $python = Join-Path $root '.venv_server\Scripts\python.exe'
@@ -29,7 +31,14 @@ New-Item -Path $logDir -ItemType Directory -Force | Out-Null
 Set-Location $root
 
 Write-Host 'Parlay Guard private server: http://127.0.0.1:8000/paper-ev'
-Write-Host 'Single worker; no reload; paper only; no paper key required on private Tailscale Serve.'
+if ($LiveHalftime) {
+    $arguments = @('-m', 'src.run_research', '--host', '127.0.0.1', '--port', '8000', '--live-halftime')
+    Write-Host 'Polymarket US real-money halftime orders enabled.'
+} else {
+    $arguments = @('-m', 'uvicorn', 'src.api:app', '--host', '127.0.0.1',
+                   '--port', '8000', '--workers', '1', '--no-access-log')
+    Write-Host 'Paper only.'
+}
 Write-Host "Logs: $logDir"
 while ($true) {
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
@@ -39,8 +48,6 @@ while ($true) {
     Add-Content -LiteralPath (Join-Path $logDir 'watchdog.log') -Value $message
     # -Wait exits when the uvicorn child exits; the loop then restarts it.
     try {
-        $arguments = @('-m', 'uvicorn', 'src.api:app', '--host', '127.0.0.1',
-                       '--port', '8000', '--workers', '1', '--no-access-log')
         $process = Start-Process -FilePath $python -ArgumentList $arguments -WorkingDirectory $root -RedirectStandardOutput $out -RedirectStandardError $err -PassThru -Wait -WindowStyle Hidden
         $code = $process.ExitCode
     } catch {

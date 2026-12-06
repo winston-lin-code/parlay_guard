@@ -121,6 +121,36 @@ def test_scoreboard_recheck_removes_picks_after_halftime_and_ranks_current_games
     assert [pick["event"] for pick in paper.screen_halftime()["picks"]] == ["3", "2"]
 
 
+def test_live_halftime_submits_only_after_score_recheck(monkeypatch, clock):
+    from types import SimpleNamespace
+
+    first = event()
+    second = event()
+    second["competitions"][0]["status"]["period"] = 3
+    responses = iter([[first], [second], [first], [first]])
+    monkeypatch.setattr(paper, "live_inventory", lambda: ({}, []))
+    monkeypatch.setattr(paper, "scores", lambda league, day: next(responses)
+                        if league == "NBA" and day.isoformat() == "2026-11-25" else [])
+    monkeypatch.setattr(paper, "price_game", lambda game, stake: {
+        "event": "nba-test", "quote_utc": NOW.isoformat(),
+        "_ticket": ({"marketSlug": "aec-nba-test"}, {"side": "Away", "total_estimate": str(stake)}),
+    })
+    placed = []
+
+    def place(entry, payload):
+        placed.append((entry, payload))
+        return {"status":"live_order_recorded"}
+
+    runner = SimpleNamespace(stake_cap=lambda: paper.Decimal("2.50"), place=place)
+    paper.screen_halftime(runner)
+    assert not placed
+    screen = paper.screen_halftime(runner)
+    assert len(placed) == 1
+    assert placed[0][0]["league"] == "nba"
+    assert screen["live_results"][0]["submitted"] == 1
+    assert not screen["picks"]
+
+
 def test_api_never_surfaces_expired_halftime_quotes():
     state = ScanState()
     state.halftime = {"updated_utc": NOW.isoformat(),

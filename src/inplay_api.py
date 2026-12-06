@@ -24,7 +24,7 @@ from .halftime_paper import LEAGUES as HALFTIME_LEAGUES, screen_halftime
 from .tennis_live import ITF_LEAGUES, observe_first_set_break, tennis_projection
 from .tennis_wager import SCORE_MAX_AGE as ITF_SCORE_MAX_AGE, fresh as fresh_itf_score
 from .us_wager import BOOK_MAX_AGE
-from . import cs2_live_ev, pro_live_ev, wcbb_anytime, paper_ev, paper_strategies, paper_auto_settlement
+from . import cs2_live_ev, pro_live_ev, us_pregame_orders, wcbb_anytime, paper_ev, paper_strategies, paper_auto_settlement
 from .pro_halftime_orders import LIVE_STAKE
 
 router = APIRouter()
@@ -102,6 +102,7 @@ class ScanState:
         self.pro_halftime = {"updated_utc": None, "leagues": list(pro_live_ev.LEAGUES),
                              "scans": [], "entries": [], "paper_logging": False, "live_ordering": False}
         self.pro_halftime_orders = None
+        self.live_pregame = {"updated_utc": None, "scans": []}
         self.wcbb = {"status": "waiting", "updated_utc": None, "games": [], "entries": [],
                      "performance": wcbb_anytime.performance([]), "warnings": []}
         self.wcbb_settlement_error = None
@@ -120,6 +121,8 @@ class ScanState:
             tasks += ((self.auto_paper_loop,),)
         if os.getenv("PG_PAPER_AUTO_SETTLE") == "1":
             tasks += ((self.paper_settlement_loop,),)
+        if self.pro_halftime_orders is not None:
+            tasks += ((self.us_pregame_loop,),)
         for target, *args in tasks:
             worker = threading.Thread(target=target, args=args, daemon=True)
             worker.start()
@@ -171,7 +174,8 @@ class ScanState:
         while not self.stop.is_set():
             started = time.monotonic()
             try:
-                value = screen_halftime()
+                live_orders = self.pro_halftime_orders
+                value = screen_halftime(live_orders) if live_orders is not None else screen_halftime()
             except Exception as exc:
                 value = {"updated_utc": None, "leagues": list(HALFTIME_LEAGUES), "picks": [],
                          "warnings": [f"Halftime screen unavailable: {type(exc).__name__}"]}
@@ -179,11 +183,28 @@ class ScanState:
                 self.halftime = value
             self.stop.wait(max(4, 12 - (time.monotonic() - started)))
 
+    def us_pregame_loop(self):
+        while not self.stop.is_set():
+            started = time.monotonic()
+            try:
+                scans = us_pregame_orders.scan(self.read, self.pro_halftime_orders)
+                warning = None
+            except Exception as exc:
+                scans, warning = [], f"Pregame live scan failed: {type(exc).__name__}"
+            with self.lock:
+                self.live_pregame = {"updated_utc": datetime.now(timezone.utc).isoformat(),
+                                     "scans": scans, "warning": warning}
+            self.stop.wait(max(4, 12 - (time.monotonic() - started)))
+
     def pro_halftime_loop(self):
         live_orders = self.pro_halftime_orders
         logging = live_orders is None and os.getenv("PG_ENABLE_PRO_HALFTIME_PAPER") == "1"
         ledger = ROOT / pro_live_ev.DEFAULT_PAPER_DB
         stake = LIVE_STAKE if live_orders is not None else Decimal("10.00")
+        next_result_check = 0.
+        result_warning = None
+        positions_warning = None
+        account_positions = None
 
         def scan(league):
             try:
@@ -196,17 +217,34 @@ class ScanState:
             while not self.stop.is_set():
                 started = time.monotonic()
                 scans = list(pool.map(scan, pro_live_ev.LEAGUES))
+                if live_orders is not None and started >= next_result_check:
+                    next_result_check = started + 30
+                    try:
+                        live_orders.refresh_results()
+                        result_warning = None
+                    except Exception:
+                        result_warning = "Polymarket US settlement refresh failed. Retrying automatically."
+                    try:
+                        account_positions = live_orders.account_positions()
+                        positions_warning = None
+                    except Exception:
+                        positions_warning = "Account positions could not refresh. Retrying automatically."
+                live_bets = None
                 try:
                     entries = live_orders.recent() if live_orders is not None else pro_live_ev.recent_paper_entries(ledger)
-                    warning = None
-                    if any(entry.get("state") in ("pending", "unknown") for entry in entries):
-                        warning = "An order state is unresolved. Check your Polymarket US activity."
+                    warning = " ".join(filter(None, (result_warning, positions_warning))) or None
+                    if live_orders is not None:
+                        live_bets = live_orders.dashboard()
+                        live_bets["account_positions"] = account_positions
+                    if any(entry.get("state") in ("pending", "unknown", "submitted") for entry in entries):
+                        warning = " ".join(filter(None, (
+                            warning, "An order state is unresolved. Check your Polymarket US activity.")))
                 except (sqlite3.Error, ValueError, OSError):
                     entries, warning = [], "Halftime ledger unavailable."
                 value = {"updated_utc": datetime.now(timezone.utc).isoformat(),
                          "leagues": list(pro_live_ev.LEAGUES), "scans": scans, "entries": entries,
                          "stake_cap": str(stake), "paper_logging": logging,
-                         "live_ordering": live_orders is not None, "warning": warning}
+                         "live_ordering": live_orders is not None, "warning": warning, "live_bets": live_bets}
                 with self.lock:
                     self.pro_halftime = value
                 self.stop.wait(max(1, 5 - (time.monotonic() - started)))
@@ -316,6 +354,7 @@ class ScanState:
             quotes, scores = dict(self.moneyline_quotes), dict(self.scores)
             halftime = dict(self.halftime)
             pro_halftime = dict(self.pro_halftime)
+            live_pregame = dict(self.live_pregame)
             wcbb = dict(self.wcbb)
             wcbb_settlement_error = self.wcbb_settlement_error
             cs2 = self.cs2
@@ -382,6 +421,7 @@ class ScanState:
                 "updated_utc": max(observations).isoformat() if observations else snapshot.get("updated_utc"),
                 "coverage": coverage, "games": games, "opportunities": ranked, "top_picks": picks,
                 "board": board, "halftime_paper": halftime, "pro_halftime": pro_snapshot_for_display(pro_halftime, now),
+                "live_pregame": live_pregame,
                 "wcbb_anytime": wcbb, "cs2": cs2_live_ev.read_for_display(cs2, now),
                 "warnings": sorted({warning for source in sources for warning in source.get("warnings", [])}),
                 "venue": "Polymarket CLOB (international)", "supported_markets": sorted(SCORING_MARKETS)}

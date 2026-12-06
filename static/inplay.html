@@ -191,6 +191,27 @@ details > summary { color: var(--muted); font-size: .84rem; }
       <ul class="halftime-list" id="halftime-other"></ul>
     </details>
   </section>
+  <section class="panel" id="live-bets-panel" aria-labelledby="live-bets-heading" hidden>
+    <header class="list-header"><h2 id="live-bets-heading">Live Polymarket US bets</h2><p id="live-bets-record"></p></header>
+    <p id="live-scan-status" class="muted"></p>
+    <ul id="live-scan-leagues" class="muted"></ul>
+    <p id="live-pregame-status" class="muted"></p>
+    <ul id="live-pregame-leagues" class="muted"></ul>
+    <p id="live-native-status" class="muted"></p>
+    <ul id="live-native-leagues" class="muted"></ul>
+    <p class="muted" id="live-bets-status" role="status"></p>
+    <h3>Current strategy bets</h3>
+    <p class="muted" id="live-bets-empty">No current strategy bets</p>
+    <ul class="halftime-list" id="live-bets-current"></ul>
+    <h3>Open account positions</h3>
+    <p class="muted" id="live-account-empty"></p>
+    <ul class="halftime-list" id="live-account-positions"></ul>
+    <details class="halftime-coverage">
+      <summary>Order history</summary>
+      <p class="muted" id="live-bets-history-empty">No closed orders</p>
+      <ul class="halftime-list" id="live-bets-history"></ul>
+    </details>
+  </section>
   <section class="panel" id="pro-halftime-panel" aria-labelledby="pro-halftime-heading" hidden>
     <header class="list-header"><h2 id="pro-halftime-heading">MLB and NHL halftime</h2><p id="pro-halftime-mode"></p></header>
     <p class="muted halftime-rule" id="pro-halftime-rule"></p>
@@ -636,10 +657,13 @@ function renderProHalftime(now, league, query) {
   const scan = snapshot.pro_halftime;
   const current = !offline && fresh(scan?.updated_utc, now);
   const live = Boolean(scan?.live_ordering);
+  $('pro-halftime-entries').hidden = live;
   const useLeague = value => !league || value.toUpperCase() === league;
   text('pro-halftime-mode', live ? 'Real-money auto orders' : scan?.paper_logging ? 'Paper logging on' : 'Research preview');
-  text('pro-halftime-rule', '$' + Number(scan?.stake_cap || 10).toFixed(0) +
-    ' all-in cap · Win probability above 60% · Screened ROI strictly between 0% and 5%');
+  text('pro-halftime-rule', live
+    ? '5% of current bankroll · $50 bankroll ceiling · 20% open exposure limit · Screened confidence ≥ 85% · Screened EV ≥ 15%'
+    : '$' + Number(scan?.stake_cap || 10).toFixed(0) +
+      ' all-in cap · Win probability above 60% · Screened ROI strictly between 0% and 5%');
   text('pro-halftime-history', live ? 'Recent real orders' : 'Recent paper entries');
   text('pro-halftime-empty', live ? 'No real orders recorded' : 'No paper entries logged');
   const rows = current ? (scan.scans || []).filter(row => useLeague(row.league)) : [];
@@ -692,6 +716,123 @@ function renderProHalftime(now, league, query) {
         edge(entry.quote?.screened_ev) + ' screened ROI',
         live ? readableStatus(entry.state) : '', live && entry.order_id ? 'Order ' + entry.order_id : '']
         .filter(Boolean).join(' · '), 'muted'));
+    return row;
+  }));
+}
+
+let liveBetsFingerprint;
+function renderLiveBets(scan, pregame, halftime) {
+  $('live-bets-panel').hidden = !scan?.live_ordering;
+  if (!scan?.live_ordering) return;
+  const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(scan.updated_utc)) / 1000));
+  const hasScan = Boolean(scan.updated_utc) && Number.isFinite(seconds);
+  const scanState = offline ? 'Halftime scanner connection interrupted'
+    : !hasScan ? 'Waiting for first halftime scan'
+    : seconds > 30 ? 'Halftime scanner update delayed' : 'Halftime scanner active';
+  text('live-scan-status', scanState + (hasScan
+    ? ' · Last check ' + clockTime.format(new Date(scan.updated_utc)) + ' (' + seconds + 's ago)' : ''));
+  const scanKey = JSON.stringify(scan.scans || []);
+  const scanList = $('live-scan-leagues');
+  if (scanList.dataset.fingerprint !== scanKey) {
+    scanList.dataset.fingerprint = scanKey;
+    scanList.replaceChildren(...(scan.scans || []).map(item => {
+      const name = item.league.toUpperCase();
+      if (item.status === 'no_live_listings') {
+        return element('li', name + ' · No live markets' + (item.next_start_et
+          ? ' · Next listed game ' + proTipTime.format(new Date(item.next_start_et)) : ''));
+      }
+      if (item.status) return element('li', name + ' · ' + readableStatus(item.status));
+      const games = item.games || [];
+      const priced = games.filter(game => game.pricing_status === 'priced').length;
+      const missed = games.filter(game => game.halftime_live?.status === 'outside_probability_or_roi_band').length;
+      return element('li', name + ' · ' + item.listings_checked + ' live markets checked · ' +
+        priced + ' fresh halftime quotes · ' + missed + ' below the confidence or EV threshold');
+    }));
+  }
+  const pregameUpdated = Date.parse(pregame?.updated_utc);
+  const pregameState = pregame?.warning || (!Number.isFinite(pregameUpdated) ? 'Waiting for first pregame scan'
+    : offline || Date.now() - pregameUpdated > 45000 ? 'Pregame scanner update delayed' : 'Pregame scanner active');
+  text('live-pregame-status', pregameState + (Number.isFinite(pregameUpdated)
+    ? ' · Last check ' + clockTime.format(new Date(pregameUpdated)) : ''));
+  const pregameList = $('live-pregame-leagues');
+  const pregameKey = JSON.stringify(pregame?.scans || []);
+  if (pregameList.dataset.fingerprint !== pregameKey) {
+    pregameList.dataset.fingerprint = pregameKey;
+    pregameList.replaceChildren(...(pregame?.scans || []).map(item => element('li', [
+      item.league, item.signals + ' high-confidence signals', item.quotes + ' priced on Polymarket US',
+      item.qualifying + ' met US EV threshold',
+      item.unmatched ? item.unmatched + ' US listings unmatched' : '',
+      item.unpriced ? item.unpriced + ' lacked a fresh executable quote' : '',
+      item.budget_blocked ? item.budget_blocked + ' blocked by wallet budget or availability' : '',
+    ].filter(Boolean).join(' · '))));
+  }
+  const nativeList = $('live-native-leagues');
+  const nativeRows = halftime?.live_results || [];
+  text('live-native-status', 'Additional halftime scans · ' +
+    (halftime?.updated_utc ? clockTime.format(new Date(halftime.updated_utc)) : 'waiting') +
+    ' · ITF tennis and CS2 live orders paused');
+  const nativeKey = JSON.stringify(nativeRows);
+  if (nativeList.dataset.fingerprint !== nativeKey) {
+    nativeList.dataset.fingerprint = nativeKey;
+    nativeList.replaceChildren(...nativeRows.map(item => element('li', item.league + ' · ' +
+      item.checked + ' checked · ' + item.qualifying + ' qualified · ' + item.submitted + ' submitted')));
+  }
+  text('live-bets-status', offline ? 'Connection interrupted' : scan.warning || '');
+  const bets = scan.live_bets;
+  const key = JSON.stringify(bets || null);
+  if (key === liveBetsFingerprint) return;
+  liveBetsFingerprint = key;
+  text('live-bets-record', bets
+    ? bets.record.wins + ' W · ' + bets.record.losses + ' L · ' + bets.record.even +
+      ' even · ' + signedDollars(bets.record.realized_pnl) + ' realized'
+    : 'Waiting for order history');
+  function signedDollars(value) {
+    const amount = Number(value);
+    return (amount < 0 ? '−' : amount > 0 ? '+' : '') + '$' + Math.abs(amount).toFixed(2);
+  }
+  function betItem(entry) {
+    const row = element('li', '');
+    const quote = entry.quote || {};
+    const limit = Number(quote.limit);
+    const odds = limit > 0 && limit < 1
+      ? 'Limit ' + price(limit) + ' per contract (' + (1 / limit).toFixed(2) + ' decimal odds)'
+      : 'Limit odds unavailable';
+    const screenedEv = quote.screened_ev != null && Number.isFinite(Number(quote.screened_ev))
+      ? 'Screened EV ' + edge(Number(quote.screened_ev)) : 'Screened EV unavailable';
+    const settlement = entry.settlement;
+    const status = settlement ? readableStatus(settlement.outcome) + ' · ' + signedDollars(settlement.realized_pnl)
+      : entry.state === 'ORDER_STATE_FILLED' ? 'Open · awaiting exchange settlement' : readableStatus(entry.state);
+    row.append(element('strong', quote.side || entry.event),
+      element('p', [entry.league.toUpperCase(), quote.market, status,
+        quote.total_estimate != null ? '$' + Number(quote.total_estimate).toFixed(2) + ' quoted cost' : '']
+        .filter(Boolean).join(' · '), 'muted'),
+      element('p', odds + ' · ' + screenedEv));
+    addMarketLink(row, entry.market_url);
+    return row;
+  }
+  function addMarketLink(row, url) {
+    if (url?.startsWith('https://polymarket.us/')) {
+      const link = element('a', 'View on Polymarket US');
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      row.append(link);
+    }
+  }
+  const current = bets?.current || [], history = bets?.history || [];
+  $('live-bets-empty').hidden = !bets || current.length > 0;
+  $('live-bets-history-empty').hidden = !bets || history.length > 0;
+  $('live-bets-current').replaceChildren(...current.map(betItem));
+  $('live-bets-history').replaceChildren(...history.map(betItem));
+  const positions = bets?.account_positions;
+  text('live-account-empty', positions ? 'No open account positions' : 'Waiting for account positions');
+  $('live-account-empty').hidden = Boolean(positions?.length);
+  $('live-account-positions').replaceChildren(...(positions || []).map(position => {
+    const row = element('li', '');
+    row.append(element('strong', position.title),
+      element('p', [position.outcome, position.direction, position.quantity + ' contracts']
+        .filter(Boolean).join(' · '), 'muted'));
+    addMarketLink(row, position.market_url);
     return row;
   }));
 }
@@ -841,6 +982,7 @@ function renderCs2(now, query) {
 
 function render() {
   const now = Date.now();
+  renderLiveBets(snapshot.pro_halftime, snapshot.live_pregame, snapshot.halftime_paper);
   const timestamps = phase === 'cs2' ? [snapshot.cs2?.updated_utc]
     : phase === 'wcbb' ? [snapshot.wcbb_anytime?.updated_utc]
     : phase === 'halftime' ? [snapshot.halftime_paper?.updated_utc, snapshot.pro_halftime?.updated_utc]
