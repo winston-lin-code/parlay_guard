@@ -189,7 +189,7 @@ def test_live_scan_places_only_one_capped_automatic_limit(monkeypatch, tmp_path,
             "offers": [{"px": {"value": ".46", "currency": "USD"}, "qty": "30"}]}
     monkeypatch.setattr(ev, "now", lambda: NOW)
     monkeypatch.setattr(orders, "now", lambda: NOW)
-    monkeypatch.setattr(ev.model, "forecast", lambda *_: .65)
+    monkeypatch.setattr(ev.model, "forecast", lambda *_: .91)
     monkeypatch.setattr(ev, "league_listings", lambda *_: [(slug, event, NOW)])
     monkeypatch.setattr(ev, "assess", lambda *_: {"games": [verified]})
     monkeypatch.setattr(ev, "current_official", lambda *_: official)
@@ -203,7 +203,7 @@ def test_live_scan_places_only_one_capped_automatic_limit(monkeypatch, tmp_path,
         return {"id": "test-order", "executions": [{"order": {"state": "ORDER_STATE_FILLED"}}]}
 
     def client():
-        return nullcontext(SimpleNamespace(orders=SimpleNamespace(create=submit)))
+        return nullcontext(fake_exchange(submit))
 
     path = tmp_path / "live.sqlite3"
     ledger = orders.HalftimeOrders(path, client)
@@ -212,11 +212,11 @@ def test_live_scan_places_only_one_capped_automatic_limit(monkeypatch, tmp_path,
     assert "halftime_paper" not in result
     entry, = ledger.recent()
     assert entry["order_id"] == "test-order"
-    assert entry["quote"]["quantity"] == 8
-    assert Decimal(entry["quote"]["total_estimate"]) == Decimal("4.70")
-    assert 0 < entry["quote"]["screened_ev"] < .05
+    assert 0 < Decimal(entry["quote"]["total_estimate"]) <= Decimal("2.50")
+    assert entry["quote"]["screened_ev"] >= .15
+    assert entry["wallet_stake_cap"] == "2.50"
     assert submissions == [{"marketSlug": contract["slug"], "type": "ORDER_TYPE_LIMIT",
-                            "price": {"value": "0.45", "currency": "USD"}, "quantity": 8,
+                            "price": {"value": "0.45", "currency": "USD"}, "quantity": entry["quote"]["quantity"],
                             "tif": "TIME_IN_FORCE_FILL_OR_KILL", "intent": "ORDER_INTENT_BUY_SHORT",
                             "manualOrderIndicator": "MANUAL_ORDER_INDICATOR_AUTOMATIC", "synchronousExecution": True}]
     restarted = orders.HalftimeOrders(path, client)
@@ -228,7 +228,7 @@ def test_live_scan_places_only_one_capped_automatic_limit(monkeypatch, tmp_path,
 def test_ambiguous_real_order_is_reserved_and_never_retried(monkeypatch, tmp_path):
     monkeypatch.setattr(orders, "now", lambda: NOW)
     entry = {"league": "nhl", "event": SLUG, "official_game_id": 1, "recorded_at": NOW.isoformat(),
-             "quote": {"quote_utc": NOW.isoformat(), "total_estimate": "4.95"}}
+             "quote": {"quote_utc": NOW.isoformat(), "total_estimate": "2.45"}}
     payload = {"marketSlug": f"aec-{SLUG}"}
     seen = []
 
@@ -237,7 +237,7 @@ def test_ambiguous_real_order_is_reserved_and_never_retried(monkeypatch, tmp_pat
         raise TimeoutError
 
     def client():
-        return nullcontext(SimpleNamespace(orders=SimpleNamespace(create=submit)))
+        return nullcontext(fake_exchange(submit))
 
     path = tmp_path / "live.sqlite3"
     ledger = orders.HalftimeOrders(path, client)
@@ -245,4 +245,71 @@ def test_ambiguous_real_order_is_reserved_and_never_retried(monkeypatch, tmp_pat
     assert ledger.recent()[0]["state"] == "unknown"
     assert orders.HalftimeOrders(path, client).place({**entry, "event": f"{SLUG}-new"}, payload)[
         "status"] == "live_order_already_attempted"
+    assert ledger.place({**entry, "official_game_id": 2, "event": f"{SLUG}-other"}, payload)[
+        "status"] == "unresolved_live_order"
     assert seen == [True]
+
+
+def fake_exchange(submit, cash="50", reserved="0", position_cost=None):
+    positions = {} if position_cost is None else {
+        "market": {"netPosition": "2", "cost": {"value": position_cost, "currency": "USD"}}
+    }
+    return SimpleNamespace(
+        account=SimpleNamespace(balances=lambda: {
+            "balances": [{"currency": "USD", "buyingPower": cash, "openOrders": reserved}]
+        }),
+        portfolio=SimpleNamespace(positions=lambda _: {"positions": positions, "eof": True}),
+        orders=SimpleNamespace(create=submit),
+    )
+
+
+def test_live_wallet_size_respects_open_risk_and_cash():
+    assert orders.wallet_stake(fake_exchange(None, cash="30")) == Decimal("1.50")
+    assert orders.wallet_stake(fake_exchange(None, cash="41", position_cost="9")) == Decimal("1.00")
+    assert orders.wallet_stake(fake_exchange(None, cash="40", reserved="1", position_cost="9")) == Decimal("0")
+
+
+@pytest.mark.parametrize("probability,roi,qualifies", [
+    (.90, .15, True), (.899, .20, False), (.95, .149, False),
+])
+def test_live_entry_requires_both_screened_thresholds(monkeypatch, probability, roi, qualifies):
+    monkeypatch.setattr(ev, "now", lambda: NOW)
+    game = {"league": "nhl", "event": SLUG, "official_game_id": 1, "pricing_status": "priced",
+            "official": {"phase": "intermission", "period": 2, "score_away_home": [0, 1]},
+            "quotes": {"home": {"probability": probability, "screened_ev": roi,
+                                "total_estimate": "2.00", "quote_utc": NOW.isoformat()}}}
+    assert ("entry" in ev.halftime_entry(game, Decimal("2.50"), "live")) is qualifies
+
+
+def test_live_dashboard_auto_records_matching_exchange_resolution(monkeypatch, tmp_path):
+    monkeypatch.setattr(orders, "now", lambda: NOW)
+    market = f"aec-{SLUG}"
+    entry = {"league": "nhl", "event": SLUG, "official_game_id": 1,
+             "recorded_at": NOW.isoformat(),
+             "quote": {"quote_utc": NOW.isoformat(), "total_estimate": "2.45"}}
+    exchange = fake_exchange(lambda _: {"id": "order-1"})
+    exchange.orders.retrieve = lambda _: {"order": {
+        "id": "order-1", "marketSlug": market, "state": orders.FILLED,
+        "cumQuantity": 4, "intent": "ORDER_INTENT_BUY_SHORT",
+    }}
+    before = {"marketMetadata": {"slug": market}, "netPosition": "-5",
+              "realized": {"value": "0.20", "currency": "USD"}}
+    after = {"netPosition": "0", "realized": {"value": "1.70", "currency": "USD"}}
+    activity = {"type": orders.RESOLUTION, "positionResolution": {
+        "updateTime": (NOW + timedelta(hours=2)).isoformat(),
+        "beforePosition": before, "afterPosition": after,
+    }}
+    exchange.portfolio.activities = lambda _: {"activities": [activity]}
+    ledger = orders.HalftimeOrders(tmp_path / "live.sqlite3", lambda: nullcontext(exchange))
+    assert ledger.place(entry, {"marketSlug": market})["state"] == "submitted"
+    ledger.refresh_results()
+    current, = ledger.dashboard()["current"]
+    assert current["state"] == orders.FILLED
+    assert current["market_url"].startswith("https://polymarket.us/sports/nhl/")
+    before["netPosition"] = "-4"
+    ledger.refresh_results()
+    ledger.refresh_results()
+    dashboard = ledger.dashboard()
+    assert not dashboard["current"]
+    assert dashboard["record"] == {"wins": 1, "losses": 0, "even": 0, "realized_pnl": "1.50"}
+    assert dashboard["history"][0]["settlement"]["outcome"] == "win"

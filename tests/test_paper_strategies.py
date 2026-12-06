@@ -1,5 +1,6 @@
 """Prospective auto-paper-only strategy tests: no exchange client or network access."""
 from datetime import datetime, timedelta, timezone
+import json
 
 import pytest
 
@@ -172,3 +173,58 @@ def test_strategy_settings_not_dependent_on_real_exchange_credentials(monkeypatc
     monkeypatch.delenv("POLYMARKET_SECRET_KEY", raising=False)
     lab.tick(make_snapshot(("fresh", .9, .7)), path=tmp_path / "s.db", now=NOW)
     assert len(trades(tmp_path / "s.db", "all_kelly")) == 1
+
+
+def test_exact_thresholds_survive_float_arithmetic():
+    p = .85 - .05
+    price = p / 1.15
+    row = {"screened_probability": p, "screened_ev": p / price - 1}
+    assert row["screened_probability"] < .80
+    assert lab.tier(row) == ("high", 2)
+    assert lab.tier({**row, "screened_ev": .149999}) == ("medium", 1)
+    assert lab.eligible(lab.INDEX["high_both"],
+                        {"screened_probability": .90 - .05, "screened_ev": row["screened_ev"]})
+
+
+@pytest.mark.parametrize(("strategy", "expected"),
+                         [("tiers_fixed", 2.), ("tiers_compound", 2.12), ("tiers_kelly", 2.12),
+                          ("high_both", 2.12)])
+def test_reported_high_tier_sizing_and_daily_remainder(strategy, expected):
+    p = .865
+    row = {"probability": .915, "screened_probability": p, "unit_cost": p / 1.179,
+           "screened_ev": .179, "max_quote_cost": 10.}
+    s = lab.INDEX[strategy]
+    full = lab.stake_breakdown(s, row, 106.02, 100.72, 0., 5.30)
+    assert full["tier"] == "high"
+    assert full["stake"] == expected
+    limited = lab.stake_breakdown(s, row, 106.02, 100.72, 5.23, 5.30)
+    assert limited["stake"] == .07
+    assert limited["binding_limits"] == ["daily budget remaining"]
+
+
+def test_persisted_breakdown_and_legacy_replay_keep_original_rows(tmp_path):
+    from research.paper_stake_audit import audit, read_source
+
+    path = tmp_path / "paper.sqlite"
+    p = .85 - .05
+    lab.tick(make_snapshot(("threshold", .85, p / 1.15)), path=path, now=NOW)
+    original = trades(path, "tiers_fixed")[0]
+    assert json.loads(original["stake_breakdown"])["stake"] == 2.
+    assert lab.dashboard("tiers_fixed", path)["history"][0]["stake_breakdown"]["tier"] == "high"
+    lab.settle(original["id"], "win", path=path, now=NOW + timedelta(hours=2))
+    # Emulate a pre-patch entry at the same threshold, including original P&L.
+    with lab.connect(path) as db:
+        db.execute("""UPDATE auto_strategy_trades SET stake=1, tier='medium',
+                   stake_breakdown=NULL, payout=1/price, realized_pnl=1/price-1
+                   WHERE id=?""", (original["id"],))
+        db.execute("ALTER TABLE auto_strategy_trades DROP COLUMN stake_breakdown")
+    before = path.read_bytes()
+    rows, name = read_source(db=path)
+    comparison = audit(rows, name)["wallets"]["tiers_fixed"]
+    entry = comparison["entries"][0]
+    assert entry["original_paper"]["stake"] == 1.
+    assert entry["hypothetical"]["stake"] == 2.
+    assert comparison["original_paper_metrics"]["realized_pnl"] == pytest.approx(1 / (p / 1.15) - 1)
+    assert comparison["hypothetical_metrics"]["realized_pnl"] == pytest.approx(2 * (1 / (p / 1.15) - 1))
+    assert path.read_bytes() == before
+    assert lab.dashboard("tiers_fixed", path)["history"][0]["stake_breakdown"] is None

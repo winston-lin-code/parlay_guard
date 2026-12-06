@@ -287,7 +287,25 @@ function renderStrategy(){
    return tr;
  }):[blank('No settled or open trades in this strategy yet.')]));
  const rendered=strategyData.history.map(r=>{
-   const tr=el('tr'),game=el('td'),action=el('td');
+   const tr=el('tr'),game=el('td'),action=el('td'),stake=el('td',money(r.stake));
+   const b=r.stake_breakdown;
+   if(b){
+     const details=el('details');
+     details.append(el('summary','Sizing'),
+       el('small','Model '+pct(b.model_probability)+' · Screened '+pct(b.screened_probability)
+         +' · Effective price '+money(b.unit_cost),'secondary'),
+       el('small','Equity '+money(b.equity_at_cost)+' · Sizing base '+money(b.bankroll_basis)
+         +' · Full Kelly '+pct(b.kelly_full)+' · Quarter Kelly '+pct(b.kelly_quarter),'secondary'));
+     if(b.mode.includes('kelly'))details.append(el('small','Kelly weight '+pct(b.kelly_weight),'secondary'));
+     details.append(el('small','Before caps '+money(b.before_caps)+' · Global cap '+money(b.global_cap)
+       +(b.profile_cap===null?'':' · Profile cap '+money(b.profile_cap)),'secondary'));
+     for(const [label,value] of Object.entries(b.limits)){
+       details.append(el('small',label+' '+money(value)+(b.binding_limits.includes(label)?' (binding)':''),'secondary'));
+     }
+     stake.append(details);
+   }else{
+     stake.append(el('small','Sizing inputs were not recorded','secondary'));
+   }
    game.append(el('strong',r.league),el('small',r.market,'secondary'));
    if(r.status==='open')for(const outcome of ['win','loss','void','half']){
      const b=el('button',outcome,'btn');b.type='button';b.style.marginRight='4px';b.disabled=busy;
@@ -295,7 +313,7 @@ function renderStrategy(){
    }
    tr.append(el('td',when(r.opened_utc)),game,el('td',r.side),
     el('td',pct(r.screened_probability)),el('td','+'+pct(r.ev)),el('td',r.tier),
-    el('td',money(r.stake)),el('td',r.status),
+    stake,el('td',r.status),
     el('td',r.realized_pnl===null?'Pending':money(r.realized_pnl),r.realized_pnl<0?'negative':'positive'),action);
    return tr;
  });

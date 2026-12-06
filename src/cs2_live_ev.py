@@ -160,7 +160,8 @@ def live_events():
     result = {}
     for offset in range(0, 600, 100):
         page = read_json("GET", GATEWAY + "/v1/events", max_age=BOOK_AGE, params={
-            "active": "true", "closed": "false", "live": "true", "limit": 100, "offset": offset, "tagSlug": "cs2",
+            "active": "true", "closed": "false", "live": "true", "limit": 100, "offset": offset,
+            "tagSlug": "cs2", "_": time.time_ns(),
         })
         events = page["events"]
         if not isinstance(events, list):
@@ -256,7 +257,7 @@ def market_book(slug):
     return public(path, fresh_book=True)["marketData"]
 
 
-def evaluate(match, ratings, cito_rows, key):
+def evaluate(match, ratings, cito_rows, key, live_stake=None):
     row = {"event": match["event"], "title": match["title"], "period": match["period"], "maps": match["maps"],
            "status": "waiting_for_score", "scores_at": match["score_at"].isoformat() if match["score_at"] else None,
            "sides": [{"name": label} for label in match["names"]]}
@@ -316,6 +317,20 @@ def evaluate(match, ratings, cito_rows, key):
             row["sides"][i].update(quote)
         if outcome and any("ev_low" in side for side in row["sides"]):
             row["status"] = "priced"
+        if live_stake is not None and effective and any(pair[0] >= .90 - 1e-12 for pair in effective):
+            from .us_live_models import candidate
+            event = public("/v1/events/slug/" + match["event"], fresh_score=True)["event"]
+            latest = fixture(event, now())
+            if (latest and latest["event"] == match["event"] and latest["market"]["slug"] == match["market"]["slug"]
+                    and tuple((s["teamId"], s["long"]) for s in latest["sides"])
+                    == tuple((s["teamId"], s["long"]) for s in match["sides"])
+                    and latest["maps"] == maps and latest["map_number"] == map_number
+                    and latest["rounds"] == rounds and latest["best_of"] == confirmed
+                    and fresh(latest["score_at"], now(), ROUND_AGE if rounds is not None else SCORE_AGE)):
+                for side, bounds in zip(latest["sides"], effective):
+                    if ticket := candidate(event, latest["market"], side, bounds[0], book, live_stake, now()):
+                        row["_ticket"] = ticket
+                        break
     except FEED_ERRORS:
         if outcome:
             row["status"] = "book_unavailable"
@@ -345,7 +360,7 @@ class Reader:
                 warnings.append(f"{name}: {'dated ranking unavailable' if isinstance(exc, ValueError) else 'provider unavailable'}")
         return available, warnings
 
-    def snapshot(self, pool):
+    def snapshot(self, pool, live_orders=None):
         tick = time.monotonic()
         events_future = pool.submit(live_events)
         if self.pending_ratings is not None and self.pending_ratings.done():
@@ -377,8 +392,24 @@ class Reader:
         warnings.extend(self.rating_warnings)
         if self.cito_warning:
             warnings.append(self.cito_warning)
-        rows = list(pool.map(lambda match: evaluate(match, self.ratings, self.cito_rows, key), matches))
+        live_stake = live_orders.stake_cap() if live_orders is not None and matches else None
+        if live_stake is None or live_stake <= 0:
+            rows = list(pool.map(lambda match: evaluate(match, self.ratings, self.cito_rows, key), matches))
+        else:
+            rows = list(pool.map(lambda match: evaluate(
+                match, self.ratings, self.cito_rows, key, live_stake), matches))
+        live_result = None
+        if live_orders is not None:
+            from .us_live_models import submit
+            live_result = {"league": "CS2", "checked": len(matches), "qualifying": 0, "submitted": 0}
+            for row in rows:
+                if ticket := row.pop("_ticket", None):
+                    live_result["qualifying"] += 1
+                    response = submit(live_orders, row["event"], "cs2", row["period"], ticket)
+                    if response["status"] in ("live_order_recorded", "live_order_unknown"):
+                        live_result["submitted"] += 1
         return {"updated_utc": now().isoformat(), "games": rows, "warnings": warnings, "round_feed": bool(key),
+                "live_result": live_result,
                 "rating_sources": [{"name": source.name, "as_of": source.as_of.isoformat()} for source in self.ratings]}
 
 

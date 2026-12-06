@@ -153,7 +153,11 @@ def test_pro_halftime_dashboard_keeps_rule_and_filters_expired_quotes(monkeypatc
     if live:
         from types import SimpleNamespace
 
-        state.pro_halftime_orders = SimpleNamespace(recent=lambda: [{"event": "nhl-test", "state": "unknown"}])
+        state.pro_halftime_orders = SimpleNamespace(
+            recent=lambda: [{"event": "nhl-test", "state": "unknown"}],
+            dashboard=lambda: {"current": [], "history": []}, refresh_results=lambda: None,
+            account_positions=lambda: [],
+        )
     state.pro_halftime_loop()
 
     pro = state.read()["pro_halftime"]
@@ -161,7 +165,7 @@ def test_pro_halftime_dashboard_keeps_rule_and_filters_expired_quotes(monkeypatc
     assert pro["live_ordering"] is live
     assert set(called) == {"mlb", "nhl"}
     assert all(values == (
-        Decimal("5.00" if live else "10.00"), Decimal(".01"),
+        Decimal("2.50" if live else "10.00"), Decimal(".01"),
         None if live else tmp_path / "data/paper_trades/pro_halftime.sqlite3", True, state.pro_halftime_orders,
     ) for values in called.values())
     assert [entry["event"] for entry in pro["entries"]] == ["nhl-test"]

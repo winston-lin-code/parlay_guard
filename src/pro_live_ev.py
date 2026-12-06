@@ -15,15 +15,17 @@ from .pro_live_scores import (
     DATA_ERRORS, LEAGUES, MLB, NHL, SPORTS, agreement, assess, league_json, league_listings, market_state, mlb_state,
     nhl_state, now, received_state,
 )
-from .inplay_scan import utc
+from .inplay_scan import PROBABILITY_HAIRCUT, utc
 from .predict_today import ET
-from .us_wager import CENT, WagerError, decimal, public, quote_order
+from .us_wager import CENT, WagerError, contract_url, decimal, public, quote_order
 
 MAX_BOOK_AGE = 5
 MIN_SCREENED_ROI = .05
 IDLE_HEARTBEAT_SECONDS = 60
 HALFTIME_CHECKPOINTS = {"mlb": ("end", 5), "nhl": ("intermission", 2)}
 HALFTIME_WIN_FLOOR = .60
+LIVE_CONFIDENCE_FLOOR = .85
+LIVE_EV_FLOOR = .15
 DEFAULT_PAPER_DB = Path("data/paper_trades/pro_halftime.sqlite3")
 DEFAULT_ANY_HIGH_EV_DB = Path("data/paper_trades/pro_any_high_ev.sqlite3")
 OUTCOME_SCOPE = {
@@ -71,7 +73,7 @@ def verified_for_pricing(official, market):
     return True
 
 
-def best_order_quote(contract, side, p, book, stake, slippage, reference):
+def best_order_quote(contract, side, p, book, stake, slippage, reference, *, ev_floor=MIN_SCREENED_ROI):
     pick = {"side": (side.get("team") or {}).get("name") or side.get("description"), "probability": p}
     minimum = max(1, int(decimal(contract["minimumTradeQty"]).to_integral_value(rounding=ROUND_CEILING)))
     low, high = minimum, min(int(stake / CENT), 10_000)
@@ -93,7 +95,7 @@ def best_order_quote(contract, side, p, book, stake, slippage, reference):
     best_order, best = largest
     quote = best
     # Smaller quantities can avoid paying through the top of a thin book.
-    while quote["screened_ev"] < MIN_SCREENED_ROI and quote["quantity"] > minimum:
+    while quote["screened_ev"] < ev_floor and quote["quantity"] > minimum:
         order, quote = quote_order(pick, contract, side["long"], quote["quantity"] - 1, book, reference,
                                    slippage=slippage)
         if quote["screened_ev"] > best["screened_ev"]:
@@ -154,10 +156,15 @@ def evaluate(league, event, verified, artifact, stake, slippage, *, orders=None)
         side = sides[label]
         if side.get("tradable") is True:
             try:
-                if result := best_order_quote(contract, side, p, book, stake, slippage, reference):
+                if result := best_order_quote(contract, side, p, book, stake, slippage, reference,
+                                              ev_floor=LIVE_EV_FLOOR if orders is not None else MIN_SCREENED_ROI):
                     payload, row["quotes"][label] = result
                     if orders is not None:
                         orders[label] = payload
+                        try:
+                            row["quotes"][label]["market_url"] = contract_url(latest, contract, side["long"])
+                        except WagerError:
+                            pass
             except WagerError:
                 row["quotes"][label] = None
     row["pricing_status"] = "priced" if any(row["quotes"].values()) else "no_executable_quote_at_stake"
@@ -180,10 +187,16 @@ def entry_candidate(game, stake, mode, *, any_high_ev=False):
     if game["pricing_status"] != "priced" or (not any_high_ev and not at_halftime(game["league"], game["official"])):
         return {"status": "no_verified_quote" if any_high_ev else "no_verified_halftime_quote"}
 
-    qualifies = [(side, quote) for side, quote in game["quotes"].items()
-                 if quote and quote["probability"] > HALFTIME_WIN_FLOOR
-                 and qualifies_screened_roi(quote["screened_ev"], high_ev=any_high_ev)
-                 and decimal(quote["total_estimate"]) <= stake]
+    def qualifies_quote(quote):
+        if not quote or decimal(quote["total_estimate"]) > stake:
+            return False
+        if mode == "live":
+            return (quote["probability"] - PROBABILITY_HAIRCUT + 1e-12 >= LIVE_CONFIDENCE_FLOOR
+                    and quote["screened_ev"] + 1e-12 >= LIVE_EV_FLOOR)
+        return (quote["probability"] > HALFTIME_WIN_FLOOR
+                and qualifies_screened_roi(quote["screened_ev"], high_ev=any_high_ev))
+
+    qualifies = [(side, quote) for side, quote in game["quotes"].items() if qualifies_quote(quote)]
     if not qualifies:
         return {"status": "outside_probability_or_roi_band"}
     side, quote = max(qualifies, key=lambda pair: pair[1]["screened_ev"])
@@ -197,6 +210,8 @@ def entry_candidate(game, stake, mode, *, any_high_ev=False):
              "stake_cap": str(stake), "quote": quote}
     if any_high_ev:
         entry["strategy"] = "any_high_ev"
+    elif mode == "live":
+        entry["strategy"] = "high_confidence_ev"
     return {"status": "qualified", "entry": entry}
 
 
@@ -258,11 +273,15 @@ def scan(league, stake, slippage, *, paper_db=None, halftime_only=False, live_or
             continue
         try:
             orders = {} if live_orders is not None else None
-            row = evaluate(league, event, verified, artifact, stake, slippage, orders=orders)
+            quote_stake = stake if live_orders is None else live_orders.stake_cap()
+            if quote_stake is None or quote_stake < CENT:
+                results.append({**verified, "title": title, "pricing_status": "no_live_wallet_budget"})
+                continue
+            row = evaluate(league, event, verified, artifact, quote_stake, slippage, orders=orders)
         except DATA_ERRORS as exc:
             row = {**verified, "paper": True, "pricing_status": "quote_or_recheck_unavailable", "error": str(exc)}
         if live_orders is not None:
-            candidate = halftime_entry(row, stake, "live")
+            candidate = halftime_entry(row, quote_stake, "live")
             if entry := candidate.get("entry"):
                 candidate = live_orders.place(entry, orders[entry["outcome"]])
             row["halftime_live"] = candidate

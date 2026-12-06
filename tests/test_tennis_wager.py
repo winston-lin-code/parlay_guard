@@ -250,3 +250,12 @@ def test_ledger_blocks_duplicates_and_unresolved_orders(tmp_path):
         wager.submit(unavailable, store, "itfme-two", {})
     assert not wager.reserve(store, "live", "itfme-three", summary, Decimal("10"))
     store.close()
+def test_shared_live_runner_tracks_first_observed_itf_scores():
+    from src import us_live_models
+
+    latest = {}
+    game = {"league": "ITFWO", "event": "itfwo-sample-game", "phase": "live",
+            "score_text": "1-0:0-0", "period_text": "S1"}
+    stats = us_live_models.tennis_scan([game], None, set(), latest)
+    assert stats["checked"] == 1 and stats["submitted"] == 0
+    assert latest[game["event"]]["first_set_break_utc"] is None

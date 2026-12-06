@@ -300,7 +300,7 @@ def paper_quote(book, slug, long, now):
     return None
 
 
-def price_game(game):
+def price_game(game, live_stake=None):
     probability = home_probability(game, datetime.now(timezone.utc))
     if probability is None or not (MIN_PROBABILITY <= probability <= 1 or 0 <= probability <= 1 - MIN_PROBABILITY):
         return None
@@ -315,26 +315,35 @@ def price_game(game):
     if side.get("tradable") is not True:
         return None
     book = public(f"/v1/markets/{market['slug']}/book", fresh_book=True)["marketData"]
+    live = None
+    if live_stake is not None:
+        from .us_live_models import candidate
+        if ticket := candidate(event, market, side, p, book, live_stake, datetime.now(timezone.utc)):
+            live = {"event": event["slug"], "_ticket": ticket, "quote_utc": ticket[1]["quote_utc"]}
     quote = paper_quote(book, market["slug"], long, datetime.now(timezone.utc))
     if quote is None:
-        return None
+        return live
     screened_ev = (p - PROBABILITY_HAIRCUT) / quote["cost"] - 1
     if screened_ev < MIN_SCREENED_EV:
-        return None
+        return live
     away, home = (game["teams"][key] for key in ("away", "home"))
     return {**quote, "event": event["slug"], "league": game["league"],
             "title": f"{away['shortDisplayName']} @ {home['shortDisplayName']}",
             "score_text": f"{away['abbreviation']} {game['scores']['away']} · {home['abbreviation']} {game['scores']['home']}",
             "checkpoint": game["checkpoint"], "clock_text": game["clock_text"],
             "side": game["teams"][selected]["shortDisplayName"], "probability": p,
-            "screened_ev": screened_ev, "url": contract_url(event, market, long)}
+            "screened_ev": screened_ev, "url": contract_url(event, market, long),
+            **({"_ticket": live["_ticket"]} if live else {})}
 
 
-def screen_halftime():
+def screen_halftime(live_orders=None):
     started = datetime.now(timezone.utc)
     day = started.astimezone(ET).date()
     days = (day - timedelta(days=1), day) if started.astimezone(ET).hour < 6 else (day,)
     warnings = set()
+    live_stake = live_orders.stake_cap() if live_orders is not None else None
+    if live_stake is not None and live_stake < CENT:
+        live_stake = None
 
     def fetch(league, date):
         try:
@@ -346,7 +355,7 @@ def screen_halftime():
 
     def price(game):
         try:
-            return price_game(game)
+            return price_game(game, live_stake) if live_stake is not None else price_game(game)
         except FEED_ERRORS:
             warnings.add(f"{game['league']} halftime pricing partially unavailable")
             return None
@@ -375,6 +384,22 @@ def screen_halftime():
             and (games[key]["remaining"] is None
                  or -2 <= games[key]["remaining"] - verified[key]["remaining"] <= 15)
             and -5 <= (now - utc(pick["quote_utc"])).total_seconds() <= BOOK_MAX_AGE]
+    live_results = [{"league": league, "checked": sum(game["league"] == league for game in games.values()),
+                     "qualifying": 0, "submitted": 0} for league in LEAGUES]
+    if live_orders is not None:
+        from .us_live_models import submit
+        by_league = {row["league"]: row for row in live_results}
+        for row in rows:
+            ticket = row.pop("_ticket", None)
+            if ticket:
+                game, = (games[key] for key, pick in picks.items() if pick is row)
+                status = by_league[game["league"]]
+                status["qualifying"] += 1
+                result = submit(live_orders, row["event"], game["league"], game["checkpoint"], ticket)
+                if result["status"] in ("live_order_recorded", "live_order_unknown"):
+                    status["submitted"] += 1
+    rows = [row for row in rows if "screened_ev" in row]
     return {"updated_utc": now.isoformat(), "games_at_halftime": len(games), "leagues": list(LEAGUES), "live_games": live_games,
+            "live_results": live_results if live_orders is not None else [],
             "picks": sorted(rows, key=lambda pick: (-pick["screened_ev"], -pick["probability"], pick["event"])),
             "warnings": sorted(warnings)}
