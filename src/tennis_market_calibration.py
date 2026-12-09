@@ -19,6 +19,8 @@ from .inplay_scan import utc
 from .us_wager import public, WagerError, name, team_names
 
 DB = Path("data/research/tennis_market_calibration.sqlite3")
+PREMATCH_BOOK_MAX_AGE = 120
+LIVE_BOOK_MAX_AGE = 5
 BUCKETS = [(0,.1),(.1,.2),(.2,.3),(.3,.35),(.35,.4),(.4,.45),(.45,.5)]
 BENCH = {
     "S1:6-6": [.0690,.2092,.2507,.3538,.3626,.4545,.4602],
@@ -62,11 +64,14 @@ def sides(contract):
         raise ValueError("ambiguous player names")
     return mapped
 
-def quotes(book, contract, dog_long):
+def quotes(book, contract, dog_long, *, max_age=LIVE_BOOK_MAX_AGE):
     if book.get("marketSlug") != contract["slug"] or book.get("state") != "MARKET_STATE_OPEN":
         raise ValueError("book unavailable")
-    if not fresh(book.get("transactTime"), 5):
-        raise ValueError("stale book")
+    timestamp = utc(book.get("transactTime"))
+    if not fresh(book.get("transactTime"), max_age):
+        age = (now() - timestamp).total_seconds() if timestamp else None
+        detail = f"{age:.1f}s" if age is not None else "missing timestamp"
+        raise ValueError(f"stale book ({detail}; maximum {max_age}s)")
     def levels(key):
         result = []
         for item in book[key]:
@@ -149,7 +154,7 @@ def capture(db, league, event):
         if state.get("live") is True or state.get("ended") is True:
             return
         book = public("/v1/markets/"+contract["slug"]+"/book", fresh_book=True)["marketData"]
-        bid,ask,_ = quotes(book,contract,True)
+        bid,ask,_ = quotes(book,contract,True,max_age=PREMATCH_BOOK_MAX_AGE)
         # Recheck event after book so a delayed score feed cannot silently become our prior.
         check = fetch_event(slug)
         if check.get("live") is not False or (check.get("eventState") or {}).get("live") is True:
@@ -173,6 +178,8 @@ def capture(db, league, event):
               AND prior.market=excluded.market AND prior.home_long=excluded.home_long""",
               (slug,league,contract["slug"],int(dog_long),min(midpoint,1-midpoint),
                now().isoformat(),start.isoformat(),dog,int(mapped["home"]["long"])))
+        if prior is None:
+            print(f"Saved pre-match {league} {slug}: {dog} prior={min(midpoint,1-midpoint):.3f}",flush=True)
         return
     if prior is None or prior["market"]!=contract["slug"] or prior["home_long"]!=int(mapped["home"]["long"]):
         return
@@ -258,6 +265,12 @@ def report(db, path, fee, slippage):
                 brier_historical=sum((r["payout"]-prior)**2 for r in settled)/n if n and prior is not None else None))
     print(f"Wrote {len(groups)} groups to {path}")
 
+def status_text(db):
+    counts = {table: db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+              for table in ("prior", "checkpoint", "result")}
+    return (f"{counts['prior']} pre-match priors | {counts['checkpoint']} score checkpoints | "
+            f"{counts['result']} graded matches")
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db",default=str(DB))
@@ -266,6 +279,7 @@ def main():
     watch.add_argument("--leagues",nargs="+",default=["ATP","WTA","ITFME","ITFWO"])
     watch.add_argument("--interval",type=float,default=5)
     sub.add_parser("pending")
+    sub.add_parser("status")
     grade=sub.add_parser("grade")
     grade.add_argument("event")
     grade.add_argument("payout",choices=["0","1","0.5","void"])
@@ -279,17 +293,26 @@ def main():
     if args.command=="watch":
         if args.interval<2:
             parser.error("interval must be >=2 seconds")
+        last_status = float("-inf")
+        print("Paper-only recorder started; Ctrl+C to stop.", flush=True)
         while True:
+            scanned = 0
             for league in args.leagues:
                 try:
                     for league,event in catalog([league]):
+                        scanned += 1
                         try:
                             capture(db,league,event)
                         except ERRORS as exc:
                             print(f"Skipped {event.get('slug')}: {type(exc).__name__}: {exc}",flush=True)
                 except ERRORS as exc:
                     print(f"Catalog {league}: {type(exc).__name__}: {exc}",flush=True)
+            if time.monotonic() - last_status >= 60:
+                print(f"Scan: {scanned} listings | {status_text(db)}", flush=True)
+                last_status = time.monotonic()
             time.sleep(args.interval)
+    elif args.command=="status":
+        print(status_text(db))
     elif args.command=="pending":
         for r in db.execute("""SELECT DISTINCT p.event,p.dog,p.market FROM prior p JOIN checkpoint c USING(event)
                                LEFT JOIN result r USING(event) WHERE r.event IS NULL"""):
