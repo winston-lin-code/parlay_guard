@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from src.college_ev_scan import candidates_for_fixture, match_fixture
+from src.college_ev_scan import calibrate_mbb_spread, candidates_for_fixture, match_fixture
 from src.college_score_calibration import load_score_artifact, predict_game
 from src.inplay_api import ScanState
 
@@ -38,6 +38,15 @@ def test_fixture_requires_two_teams_and_holds_failed_validation_out():
     assert match_fixture(fixture, [game, {**game, "espn_id": "2"}]) is None
     candidates = candidates_for_fixture(fixture, game, bundle)
     assert [market["sportsMarketType"] for market, _, _ in candidates] == ["spreads", "totals"]
+
+    _, margin, total = predict_game(game, bundle)
+    home_cover = 1 - margin.cdf(3.5)
+    spread_sides = candidates[0][1]
+    assert spread_sides[0] == ("1", "ABCD", calibrate_mbb_spread(home_cover))
+    assert abs(sum(p for _, _, p in spread_sides) - 1) < 1e-12
+    assert candidates[1][1][0][2] == 1 - total.cdf(145.5)
+    assert 0.5 < calibrate_mbb_spread(0.8) < 0.8
+    assert 0.2 < calibrate_mbb_spread(0.2) < 0.5
 
 
 def test_nba_refresh_does_not_expire_valid_college_quotes():
