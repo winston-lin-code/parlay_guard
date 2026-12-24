@@ -301,3 +301,32 @@ def test_pregame_probability_rule_and_cross_market_exposure(tmp_path):
         bound=None,
     )
     assert account.consider(ml)["stake"] == 2
+
+
+def test_spread_reference_alias_uses_verified_outcome_order():
+    levels = {
+        "timestamp": NOW.timestamp() * 1000,
+        "min_order_size": 1,
+        "asks": [{"price": 0.5, "size": 20}],
+    }
+    market = dict(
+        sportsMarketType="spreads",
+        conditionId="m",
+        question="Spread: NY (-3.5)",
+        line=-3.5,
+    )
+    pair = lab.capture(
+        dict(espn_id="game", away="gs", home="ny"),
+        market,
+        [("1", "Knicks", 0.55), ("2", "Warriors", 0.45)],
+        (0, 1),
+        dict.fromkeys(("1", "2"), levels),
+        NOW,
+        "live",
+        "NBA",
+        "GS @ NY",
+        "nba-game",
+        "70–71",
+    )
+    assert pair[0]["bound"] == ("margin", "home", 3.5)
+    assert pair[1]["bound"] == ("margin", "away", -3.5)

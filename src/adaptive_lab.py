@@ -99,7 +99,7 @@ def capture(
     if league not in ("NBA", "CBB") or len(sides) != 2:
         return rows
     quotes = []
-    for token, label, p in sides:
+    for index, (token, label, p) in enumerate(sides):
         book = books.get(token, {})
         stamp = paper_ev.numeric(book.get("timestamp"))
         minimum = paper_ev.numeric(book.get("min_order_size"))
@@ -144,7 +144,12 @@ def capture(
                 home, away = home.lower(), away.lower()
                 selected = match_team(label, away, home)
             if selected in (home, away):
-                bound = ("margin", "home" if selected == home else "away", bound[2])
+                # The upstream parser verifies that the first outcome is the
+                # referenced spread team, even when the question uses an alias.
+                threshold = bound[2]
+                if market["sportsMarketType"] == "spreads":
+                    threshold = float(market["line"]) * (1 if index else -1)
+                bound = ("margin", "home" if selected == home else "away", threshold)
         quotes.append(
             dict(side=label, token=token, probability=p, quote=q, bound=bound)
         )
@@ -183,7 +188,12 @@ def capture(
 
 @contextmanager
 def database(path=None):
-    path = Path(path or paper_ev.database_path().with_name("adaptive_lab.sqlite3"))
+    if path is None:
+        legacy = paper_ev.database_path()
+        path = legacy.with_name("adaptive_lab.sqlite3")
+        if path.resolve() == legacy.resolve():
+            path = legacy.with_name("adaptive_strategy_lab.sqlite3")
+    path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(path, timeout=30)
     db.row_factory = sqlite3.Row
