@@ -312,11 +312,11 @@ def test_spread_reference_alias_uses_verified_outcome_order():
     market = dict(
         sportsMarketType="spreads",
         conditionId="m",
-        question="Spread: NY (-3.5)",
+        question="Spread: NYK (-3.5)",
         line=-3.5,
     )
     pair = lab.capture(
-        dict(espn_id="game", away="gs", home="ny"),
+        dict(espn_id="game", away="GSW", home="NYK"),
         market,
         [("1", "Knicks", 0.55), ("2", "Warriors", 0.45)],
         (0, 1),
