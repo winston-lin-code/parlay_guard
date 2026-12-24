@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>College Halftime Paper Trading · Parlay Guard</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui;background:#0d1420;color:#edf2fc}
+body{max-width:1000px;margin:auto;padding:24px}
+a{color:#9cc8ff} section,details{background:#182338;border:1px solid #34445b;border-radius:9px;padding:12px;margin:10px 0}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+<a href="/">Parlay Guard</a>
+<h1>College Halftime Paper Trading</h1>
+<p>Men’s and women’s accounts each start at $200. The test uses a 70% minimum win probability, positive edge after 2¢ per share, and a 2% stake.</p>
+<section id="health" aria-live="polite">Connecting to the laptop…</section>
+<h2>Paper accounts</h2>
+<div id="accounts"></div>
+<h2>Positions and settlements</h2>
+<div id="positions"></div>
+<h2>Halftime opportunities</h2>
+<div id="observations"></div>
+<script>
+const get=id=>document.getElementById(id);
+const labels={men_halftime:'Men’s',women_halftime:'Women’s',CBB:'Men’s',WCBB:'Women’s'};
+const money=cents=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100);
+function node(tag,text){const n=document.createElement(tag);n.textContent=text;return n;}
+function entry(title,row){const n=node('details','');n.append(node('summary',title),node('pre',JSON.stringify(row,null,2)));return n;}
+async function refresh(){
+  try {
+    const response=await fetch('/college-halftime-paper/api/status',{cache:'no-store'});
+    if (!response.ok) throw Error(response.status);
+    const {health,accounts,positions,observations}=await response.json();
+    const stamp=health.heartbeat&&new Date(health.heartbeat);
+    get('health').replaceChildren(node('p',stamp?(Date.now()-stamp>90000?'Stale heartbeat · ':'Heartbeat · ')+stamp.toLocaleString():'Waiting for first poll'),
+      ...Object.entries(health.scoreboards??{}).map(([league,s])=>node('p',
+        labels[league]+' · '+s.scoring+' · '+s.market+' · '+s.moneylines+' live moneylines')),
+      node('p',health.settlement??''));
+    get('accounts').replaceChildren(...accounts.map(a=>node('p',labels[a.id]+' · '+
+      money(a.cash+a.reserved)+' bankroll · '+money(a.cash)+' cash · '+money(a.reserved)+' reserved')));
+    get('positions').replaceChildren(...(positions.length?positions.map(p=>entry(
+      labels[p.account]+' · '+p.market+' · '+money(p.stake)+' · '+(p.settled_at?'Settled':'Open'),p))
+      :[node('p','No paper positions recorded.')]));
+    get('observations').replaceChildren(...(observations.length?observations.map(o=>entry(
+      labels[o.league]+' · '+Object.values(o.snapshot.teams).join(' / ')+' · '+o.reason,o))
+      :[node('p','No halftime observations recorded yet.')]));
+  } catch {get('health').textContent='Laptop API unavailable.';}
+  finally {setTimeout(refresh,15000);}
+}
+refresh();
+</script>
+</html>

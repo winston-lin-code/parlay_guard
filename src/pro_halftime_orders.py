@@ -9,9 +9,10 @@ from urllib.parse import quote as url_quote
 
 from .inplay_scan import utc
 from .pro_live_ev import MAX_BOOK_AGE, now
+from .live_kelly import TRADE_CAP, Wallet, limit_for_quote
 
 LIVE_BANKROLL = Decimal("50.00")
-STAKE_FRACTION = Decimal(".05")
+STAKE_FRACTION = TRADE_CAP
 OPEN_FRACTION = Decimal(".20")
 LIVE_STAKE = LIVE_BANKROLL * STAKE_FRACTION
 DEFAULT_LIVE_DB = Path("data/live_orders/pro_halftime.sqlite3")
@@ -20,7 +21,7 @@ CLOSED_STATES = {"ORDER_STATE_CANCELED", "ORDER_STATE_REJECTED", "ORDER_STATE_EX
 RESOLUTION = "ACTIVITY_TYPE_POSITION_RESOLUTION"
 
 
-def wallet_stake(exchange):
+def wallet_budget(exchange):
     """Use account-wide exposure so existing positions consume the same budget."""
     balances = exchange.account.balances()["balances"]
     usd, = (balance for balance in balances if balance["currency"] == "USD")
@@ -40,7 +41,11 @@ def wallet_stake(exchange):
         raise ValueError("Invalid wallet totals")
     equity = min(LIVE_BANKROLL, cash + open_cost)
     cap = max(Decimal(0), min(equity * STAKE_FRACTION, cash, equity * OPEN_FRACTION - open_cost))
-    return cap.quantize(Decimal(".01"), rounding=ROUND_DOWN)
+    return Wallet(equity, cap.quantize(Decimal(".01"), rounding=ROUND_DOWN))
+
+
+def wallet_stake(exchange):
+    return wallet_budget(exchange).cap
 
 
 def position_quantity(position):
@@ -185,9 +190,13 @@ class HalftimeOrders:
                 params["cursor"] = cursor
 
     def stake_cap(self):
+        wallet = self.wallet()
+        return wallet.cap if wallet else None
+
+    def wallet(self):
         try:
             with self.exchange_client() as exchange:
-                return wallet_stake(exchange)
+                return wallet_budget(exchange)
         except Exception:
             return None
 
@@ -216,12 +225,14 @@ class HalftimeOrders:
                         WHERE state IN ('pending', 'unknown', 'submitted')""").fetchone():
                         return {"status": "unresolved_live_order"}
                     try:
-                        cap = wallet_stake(exchange)
+                        wallet = wallet_budget(exchange)
+                        cap = limit_for_quote(quote, wallet)
                     except Exception:
                         return {"status": "live_wallet_unavailable"}
                     if Decimal(quote["total_estimate"]) > cap:
                         return {"status": "outside_live_wallet_cap"}
                     detail["wallet_stake_cap"] = str(cap)
+                    detail["wallet_equity"] = str(wallet.equity)
                     cursor = store.execute("""INSERT INTO pro_halftime_orders VALUES (?, ?, ?, ?, 'pending', ?)
                         ON CONFLICT DO NOTHING""", (*key, entry["event"], entry["recorded_at"], json.dumps(detail)))
                     if cursor.rowcount == 0:

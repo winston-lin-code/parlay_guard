@@ -18,7 +18,7 @@ import pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error
 
-from parlay_guard.src.player_prop_common import FEATURES, TARGETS
+from src.player_prop_common import FEATURES, TARGETS
 
 TRAIN_SEASONS = ["2021-22", "2022-23", "2023-24", "2024-25"]
 HOLDOUT_SEASON = "2025-26"

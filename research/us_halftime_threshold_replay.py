@@ -145,7 +145,7 @@ def price_fixture(g):
             if quote:
                 release = datetime.combine(g["day"]+timedelta(days=1), time(9), ET)
                 return "priced", {**quote, "event": slug, "winner": g["winner"], "league": league,
-                                  "release_at": int(release.timestamp()), "home_p": g["home_p"]}
+                                  "release_at": int(release.timestamp()), "home_p": g["home_p"], "scores": g["scores"]}
             if status != "no_exact_event":
                 break
         return status, None
@@ -159,6 +159,8 @@ def main():
     parser.add_argument("--to", dest="end", type=date.fromisoformat, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--leagues", nargs="+", choices=tuple(FEEDS), default=list(FEEDS))
+    parser.add_argument("--all-probabilities", action="store_true", help="Archive every checkpoint with a model forecast.")
+    parser.add_argument("--scores-only", action="store_true", help="Archive scores and prices without requiring model forecasts.")
     args = parser.parse_args()
     dates = [args.start+timedelta(days=i) for i in range((args.end-args.start).days+1)]
     coverage = {league: Counter() for league in args.leagues}
@@ -176,25 +178,28 @@ def main():
                 if g is None:
                     continue
                 coverage[league]["completed_fixtures"] += 1
+                if args.scores_only:
+                    candidates.append({**g, "home_p": None})
+                    continue
                 try:
                     p = forecast(g)
                 except (OSError, KeyError, ValueError, TypeError):
                     p = None
                 if p is None:
                     coverage[league]["model_unavailable"] += 1
-                elif max(p, 1-p)-.05+1e-12 >= min(CONFIDENCE):
+                elif args.all_probabilities or max(p, 1-p)-.05+1e-12 >= min(CONFIDENCE):
                     candidates.append({**g, "home_p": p})
-                    coverage[league]["met_lowest_confidence"] += 1
+                    coverage[league]["eligible_for_pricing" if args.all_probabilities else "met_lowest_confidence"] += 1
             for status, row in pool.map(price_fixture, candidates):
                 coverage[league][status] += 1
                 if row:
                     rows[league].append(row)
             if day == args.end:
                 print(league, dict(coverage[league]), flush=True)
-    result = {"from_et": str(args.start), "to_et": str(args.end), "methodology":
+    result = {"scores_only": args.scores_only, "all_probabilities": args.all_probabilities, "from_et": str(args.start), "to_et": str(args.end), "methodology":
               "Official ESPN final scores and explicitly timestamped checkpoint plays. US display quotes between checkpoint and the earlier of 90 seconds or the next period's first observed play. Includes the selected sporting breakpoint only, without logged US score rechecks or depth. Independent $50 wallets per coverage group and grid, 5% bankroll, 20% open cap, daily cap off. Includes fees and one cent price allowance. Payout from ESPN winner, with funds released the next day at 9 a.m. ET.",
               "coverage": coverage, "observations": rows,
-              "grid": {league: [replay(rows[league], c, ev) for c, ev in product(CONFIDENCE, EV)]
+              "grid": {} if args.scores_only else {league: [replay(rows[league], c, ev) for c, ev in product(CONFIDENCE, EV)]
                        for league in args.leagues}}
     with args.out.open("x", encoding="utf-8") as f:
         json.dump(result, f, indent=2)

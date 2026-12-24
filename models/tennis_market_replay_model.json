@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "name": "surface_serve_return_market_research",
+  "features": [
+    "set3_game_margin",
+    "live_serve_won",
+    "opponent_serve_won",
+    "hard",
+    "clay",
+    "grass",
+    "pre_match_market_logit",
+    "selected_surface_serve",
+    "selected_surface_return",
+    "opponent_surface_serve",
+    "opponent_surface_return"
+  ],
+  "weights": [
+    0.13863660377187906,
+    1.6733739841451027,
+    -1.014167273530467,
+    0.09706974716704823,
+    -0.1569399407899868,
+    0.10306871290990773,
+    0.10093541672914177,
+    1.565533020488034,
+    1.102589189083521,
+    3.2751522958662913,
+    -1.4993223660204553
+  ],
+  "intercept": -2.607762052212682,
+  "training_years": [
+    2016,
+    2020
+  ],
+  "calibration_years": [
+    2021,
+    2022
+  ],
+  "training_size": 179,
+  "calibration_size": 115,
+  "price_proxy": {
+    "features": [
+      "set3_game_margin",
+      "pre_match_market_logit"
+    ],
+    "weights": [
+      0.20134052361740065,
+      0.35334690069495406
+    ],
+    "intercept": 0.7319664445537143
+  },
+  "source_sha256": {
+    "atp_matches_2015.csv": "20c1f723df86b367f3ec205bbda3d8a7163fa6d4e46dcfda15095e24965bc5ed",
+    "atp_matches_2016.csv": "86dda3871cb79d3226a047774c8fc97b86267cfe96709dea832a347dfbf81684",
+    "atp_matches_2017.csv": "4bb295788c37487b120cd39171d413cef0ebc6f4c2d9fa40b7261f5143f3719f",
+    "atp_matches_2018.csv": "0363dc6012190f337fcf34b4ca443634f192c4670cc6c14c94342a54b9adf7eb",
+    "atp_matches_2019.csv": "7f1a21451ff622bb0c6a09690898db46d51e59dcdf08086d369753822e1d5478",
+    "atp_matches_2020.csv": "985a917b72d5efb7dd5ef9df8ecc58c637ed6b88561ccad364653af71ac12da0",
+    "atp_matches_2021.csv": "b9b1d31a4b0b9273b8f338cbb1347c5a847ad2361334ec760a286f5990fba347",
+    "atp_matches_2022.csv": "7190042565ab8400e74f44fda60700acb36ddf3c82d393f331a07589e05b5f52",
+    "atp_matches_2023.csv": "9b9671aa7c8156e74c2e4466675b7ed4e762bb8a58b7237a30daefd84ffceff5",
+    "atp_matches_2024.csv": "73aec32247a0db68d8aa8fd8003eefea132905177f1cb145502d9215b53311be",
+    "atp_matches_2025.csv": "78c356ef9328b89ae58a17564d61c02cdad2a3a007f6b8af5cfc17992b11bb2d",
+    "odds.zip": "1ae0bd7cf50268d7be5e1f35b8e0ff34ad9c501712f91301379028968f70bbc2",
+    "tennis-data-2024.xlsx": "aaac629da6129387fa4fabe33c08bb96f21f926d8c0c08341a6a91400e7a724f",
+    "tennis-data-2025.xlsx": "28564a88123ce4f6a3f2e740cf21a913dc111bbb59dce7b8b595dff07a271316",
+    "valuebet-2026.csv": "bdf927e0b40a63ee8e20beb891366c3196dfc7bf3b79377065abf1ff7f3a6a7d",
+    "atp_2026_odds.csv": "93a39a0f55a37040971940a0a6e05521696f6f53196d6f93c48ec52f8d8f50d3",
+    "charting-m-matches.csv": "e711815f9c2b5c9f6aaea3251b899f6489fe4096002936e6a6a33d930153438a",
+    "charting-m-points-2010s.csv": "c4c50893c5c5ba0576021365e58964eae45fdaef875091055799f30f7d1264f1",
+    "charting-m-points-2020s.csv": "2ac139a29906daa7282dfc29e51667d8f16778cd94ce805276939773ff6383d6"
+  }
+}

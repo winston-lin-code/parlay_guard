@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Live Win Tracker · Parlay Guard</title>
+<style>
+  :root{color-scheme:dark;font:16px system-ui;background:#101715;color:#ecf4ef}
+  body{max-width:1280px;margin:auto;padding:clamp(14px,4vw,32px)}
+  a{color:#9fe6b8} h1{margin:14px 0 8px} h2{margin-top:32px}
+  p{max-width:75ch} .muted{color:#a8bcb0}
+  #health{padding:12px 15px;background:#182420;border:1px solid #3a5147;border-radius:8px}
+  .controls{display:flex;flex-wrap:wrap;gap:14px;margin:15px 0}
+  select{background:#182420;color:inherit;border:1px solid #577164;border-radius:5px;padding:6px 8px}
+  .scroll{overflow:auto} table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+  td,th{text-align:left;border-bottom:1px solid #3a5147;padding:9px;white-space:nowrap}
+  th{background:#182420} .high{font-weight:700;color:#9fe6b8} .empty{color:#a8bcb0}
+</style>
+<nav><a href="/paper-ev">Parlay Guard</a> · <a href="/tennis-paper">Tennis paper tracker</a> · <a href="/nba-strategy-lab">NBA Strategy Lab</a></nav>
+<h1>Live Win Tracker</h1>
+<p class="muted">Win likelihood comes from Polymarket US moneyline prices. The tracker records the first observed score and clock at 80%, 90%, and 95% for each side. Polling can miss earlier crossings.</p>
+<p id="health" role="status">Connecting to the laptop…</p>
+<div class="controls">
+  <label>Sport <select id="sport"><option value="">All sports</option></select></label>
+  <label>Recorded threshold <select id="threshold"><option value="">All thresholds</option><option>80%</option><option>90%</option><option>95%</option></select></label>
+</div>
+<h2>Live games</h2>
+<div class="scroll"><table>
+  <thead><tr><th>Sport / league</th><th>Game</th><th>Score / clock</th><th>Market favorite</th><th>Implied chance</th><th>Best ask</th><th>Feed status</th></tr></thead>
+  <tbody id="live"></tbody>
+</table></div>
+<h2>First observed thresholds</h2>
+<div class="scroll"><table>
+  <thead><tr><th>Game</th><th>Side</th><th>Threshold</th><th>Implied chance</th><th>Score / clock</th><th>Score updated (ET)</th><th>Observed (ET)</th><th>Result</th></tr></thead>
+  <tbody id="crossings"></tbody>
+</table></div>
+<h2>Settled results by sport</h2>
+<p class="muted">Win rates use confirmed market settlements. An event can contribute to multiple thresholds.</p>
+<div class="scroll"><table>
+  <thead><tr><th>Sport</th><th>Threshold</th><th>Wins</th><th>Losses</th><th>Observed win rate</th></tr></thead>
+  <tbody id="results"></tbody>
+</table></div>
+<script>
+const byId = id => document.getElementById(id);
+const humanSport = text => text.replaceAll('-', ' ').replace(/\b\w/g, c => c.toUpperCase());
+const percent = n => n == null ? '—' : `${(n * 100).toFixed(1)}%`;
+const eastern = value => new Date(value).toLocaleString('en-US', {timeZone:'America/New_York', timeZoneName:'short'});
+const score = game => [game.score, game.period, game.clock].filter(Boolean).join(' · ') || '—';
+const labels = {
+  observed: 'Fresh score and book', waiting_for_book: 'Waiting for quote', unsupported_moneyline: 'No verified full-game moneyline',
+  missing_or_stale_score: 'Score missing or stale', missing_stale_or_wide_book: 'Book missing, stale, or wide',
+  inconsistent_market_prices: 'Market prices disagree', book_precedes_score: 'Book predates score update',
+  observation_aged: 'Quote expired', book_unavailable: 'Book unavailable', rate_limited: 'Quote request rate-limited'
+};
+let report = {matches:[], crossings:[], settled_summary:[]};
+
+function row(values, highlight = -1) {
+  const tr = document.createElement('tr');
+  values.forEach((value, index) => {
+    const td = document.createElement('td');
+    td.textContent = value;
+    if (index === highlight) td.className = 'high';
+    tr.append(td);
+  });
+  return tr;
+}
+function table(id, rows, count, message) {
+  if (rows.length) byId(id).replaceChildren(...rows);
+  else {
+    const empty = row([message]);
+    empty.cells[0].colSpan = count;
+    empty.cells[0].className = 'empty';
+    byId(id).replaceChildren(empty);
+  }
+}
+function render() {
+  const sport = byId('sport').value, level = parseInt(byId('threshold').value, 10);
+  const inSport = game => !sport || game.sport === sport;
+  const inHistory = result => inSport(result) && (!level || level === result.threshold);
+  const games = report.matches.filter(inSport).map(game => ({game, favorite: game.quotes.reduce((best, quote) =>
+    !best || quote.probability > best.probability ? quote : best, null)}));
+  games.sort((a, b) => (b.favorite?.probability ?? 0) - (a.favorite?.probability ?? 0) || a.game.title.localeCompare(b.game.title));
+  table('live', games.map(({game, favorite}) => row([
+    `${humanSport(game.sport)} / ${game.league}`, game.title, score(game), favorite?.name ?? '—',
+    percent(favorite?.probability), favorite ? `${Number((100 * favorite.ask).toFixed(2))}¢` : '—', labels[game.status] ?? game.status
+  ], favorite?.probability >= .9 ? 4 : -1)), 7, 'No live games available for this view.');
+  table('crossings', report.crossings.filter(inHistory).map(item => row([
+    item.title, item.name, `${item.threshold}%`, percent(item.probability), score(item), eastern(item.score_at), eastern(item.observed_at),
+    item.result ?? 'Awaiting settlement'
+  ])), 8, 'No threshold observations recorded for this view.');
+  table('results', report.settled_summary.filter(inHistory).map(item => row([
+    humanSport(item.sport), `${item.threshold}%`, item.wins, item.losses, percent(item.wins / (item.wins + item.losses))
+  ])), 5, 'No settled threshold observations for this view.');
+}
+async function refresh() {
+  try {
+    const response = await fetch('/win-tracker/api/status', {cache:'no-store'});
+    if (!response.ok) throw new Error(response.status);
+    report = await response.json();
+    const select = byId('sport'), selected = select.value;
+    const sports = new Set([...report.matches, ...report.crossings, ...report.settled_summary].map(game => game.sport));
+    if (selected) sports.add(selected);
+    select.replaceChildren(new Option('All sports', ''), ...Array.from(sports).sort().map(sport => new Option(humanSport(sport), sport)));
+    select.value = selected;
+    const display = {connected:`Connected · ${report.matches.length} live sports listings`, starting:'Starting',
+      rate_limited:'Polymarket US rate-limited the feed. Retrying automatically.', disconnected:'Polymarket US feed unavailable.', stale:'Live feed stale.'};
+    byId('health').textContent = (display[report.status] ?? 'Waiting for the live feed') +
+      (report.checked_at ? ` · ${eastern(report.checked_at)}` : '');
+    render();
+  } catch {
+    byId('health').textContent = 'Laptop tracker API unavailable.';
+    report.matches = [];
+    render();
+  } finally {
+    setTimeout(refresh, 5000);
+  }
+}
+byId('sport').addEventListener('change', render);
+byId('threshold').addEventListener('change', render);
+render();
+refresh();
+</script>
+</html>

@@ -382,7 +382,7 @@ def snapshot_team_stats(team_games: pd.DataFrame, target: date) -> dict[str, dic
     return teams
 
 
-def build_forecasts(schedule: pd.DataFrame, team_games: pd.DataFrame, model_bundle: dict,
+def build_forecasts(schedule: pd.DataFrame, team_games: pd.DataFrame, model_bundle: dict | None,
                     season: str, target: date) -> pd.DataFrame:
     completed = make_completed_games(team_games)
     elos = compute_elo(completed, season)
@@ -391,7 +391,7 @@ def build_forecasts(schedule: pd.DataFrame, team_games: pd.DataFrame, model_bund
     team_games["POINT_DIFF"] = (2 * team_games["PTS"] -
                                 team_games.groupby("GAME_ID")["PTS"].transform("sum"))
     stats = snapshot_team_stats(team_games, target)
-    inputs = model_bundle["inputs"]
+    inputs = model_bundle["inputs"] if model_bundle is not None else EXPECTED_INPUTS
     if inputs != EXPECTED_INPUTS:
         raise ValueError(
             f"Saved model inputs differ from locked selected Elo model. "
@@ -412,15 +412,15 @@ def build_forecasts(schedule: pd.DataFrame, team_games: pd.DataFrame, model_bund
         away_elo = elos.get(a, INITIAL_ELO)
         values["ELO_DIFF"] = home_elo - away_elo
         sample = pd.DataFrame([values], columns=inputs)
-        p_gb = float(model_bundle["model"].predict_proba(sample)[0, 1])
+        p_gb = float(model_bundle["model"].predict_proba(sample)[0, 1]) if model_bundle is not None else None
         p_elo = float(1.0 / (1.0 + 10.0 ** (-(values["ELO_DIFF"] + HOME_ADVANTAGE) / 400.0)))
         forecasts.append({
             "GAME_DATE": str(target), "GAME_ID": game.GAME_ID,
             "TIPOFF_ET": game.TIPOFF_ET, "TIPOFF_UTC": game.TIPOFF_UTC,
             "AWAY_TEAM": a, "HOME_TEAM": h,
-            "P_HOME_WIN_GB": p_gb, "P_AWAY_WIN_GB": 1-p_gb,
+            "P_HOME_WIN_GB": p_gb, "P_AWAY_WIN_GB": 1-p_gb if p_gb is not None else None,
             "P_HOME_WIN_ELO": p_elo, "P_AWAY_WIN_ELO": 1-p_elo,
-            "GB_PICK": h if p_gb >= 0.5 else a,
+            "GB_PICK": (h if p_gb >= 0.5 else a) if p_gb is not None else None,
             "ELO_PICK": h if p_elo >= 0.5 else a,
             "HOME_ELO": home_elo, "AWAY_ELO": away_elo,
             "ELO_DIFF": values["ELO_DIFF"],
@@ -444,12 +444,17 @@ def main():
              f"{target.year - 1}-{target.year % 100:02d}"
     print(f"===== PARLAY GUARD PRE-TIPOFF FORECAST: {target} ({season}) =====", flush=True)
     model_path = MODELS / ("elo_2026_27_v2.joblib" if args.model == "v2" else "elo_final_holdout_model.joblib")
-    if not model_path.exists():
-        raise FileNotFoundError(f"Missing {model_path}; first run python -u -m src.final_validation")
-    model_bundle = joblib.load(model_path)  # Only load joblib files you generated and trust.
-    if not isinstance(model_bundle, dict) or not {"model", "inputs"}.issubset(model_bundle):
-        raise ValueError("Unexpected model bundle; need final_validation.py's saved model")
-    print(f"Loaded LOCKED model from {model_path} (no refit)", flush=True)
+    try:
+        model_bundle = joblib.load(model_path)  # Only load artifacts generated locally.
+    except FileNotFoundError:
+        if args.model != "v1":
+            raise
+        model_bundle = None
+        print("Frozen gradient-boosting artifact missing; generating standalone Elo probabilities.", flush=True)
+    else:
+        if not isinstance(model_bundle, dict) or not {"model", "inputs"}.issubset(model_bundle):
+            raise ValueError("Unexpected model bundle; need final_validation.py's saved model")
+        print(f"Loaded LOCKED model from {model_path} (no refit)", flush=True)
 
     print("Fetching date-specific NBA schedule (no scoreboard rollover required)...", flush=True)
     schedule = fetch_dated_schedule(target)
@@ -512,6 +517,7 @@ def main():
     print(f"\nSaved immutable pre-tipoff forecast: {output}", flush=True)
     print("IMPORTANT: Both probabilities are HOME win. Away win = 1 minus home win.", flush=True)
     print("Freeze this CSV; after games finish, compare to results, don't edit predictions.", flush=True)
+    model_bundle = model_bundle or {}
     print(f"Model version: {args.model}; model training cutoff: {model_bundle.get('training_cutoff_exclusive', model_bundle.get('last_historical_date', 'unknown'))}", flush=True)
     print("Verify injuries/starting lineups separately; they are not included.", flush=True)
 

@@ -8,8 +8,9 @@ from urllib.parse import urlencode
 import requests
 
 from .inplay_scan import PROBABILITY_HAIRCUT, utc
+from . import us_feed_limit
 
-GATEWAY = "https://gateway.polymarket.us"
+GATEWAY = us_feed_limit.GATEWAY
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,159}")
 ONE = Decimal(1)
 CENT = Decimal(".01")
@@ -36,7 +37,8 @@ def public(path, *, fresh_book=False, fresh_score=False):
     # Event metadata has a normal 30-second CDN lifetime. The book must be newer:
     # the gateway can serve a cached book even with a no-cache request header.
     options = {"params": {"_": token_hex(8)}} if fresh_book or fresh_score else {}
-    response = requests.get(GATEWAY + path, timeout=(4, 6), headers={"Cache-Control": "no-cache"}, **options)
+    response = us_feed_limit.paced(lambda: requests.get(
+        GATEWAY + path, timeout=(4, 6), headers={"Cache-Control": "no-cache"}, **options))
     if response.status_code == 404:
         raise WagerError("The matching Polymarket US listing is unavailable.")
     response.raise_for_status()

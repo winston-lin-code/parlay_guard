@@ -16,6 +16,7 @@ from .pro_live_scores import (
     nhl_state, now, received_state,
 )
 from .inplay_scan import PROBABILITY_HAIRCUT, utc
+from .live_kelly import MIN_EV, limit_for_quote
 from .predict_today import ET
 from .us_wager import CENT, WagerError, contract_url, decimal, public, quote_order
 
@@ -25,7 +26,7 @@ IDLE_HEARTBEAT_SECONDS = 60
 HALFTIME_CHECKPOINTS = {"mlb": ("end", 5), "nhl": ("intermission", 2)}
 HALFTIME_WIN_FLOOR = .60
 LIVE_CONFIDENCE_FLOOR = .85
-LIVE_EV_FLOOR = .15
+LIVE_EV_FLOOR = float(MIN_EV)
 DEFAULT_PAPER_DB = Path("data/paper_trades/pro_halftime.sqlite3")
 DEFAULT_ANY_HIGH_EV_DB = Path("data/paper_trades/pro_any_high_ev.sqlite3")
 OUTCOME_SCOPE = {
@@ -111,7 +112,22 @@ def best_paper_quote(contract, side, p, book, stake, slippage, reference):
     return result[1] if result else None
 
 
-def evaluate(league, event, verified, artifact, stake, slippage, *, orders=None):
+def best_kelly_quote(contract, side, p, book, wallet, reference):
+    pick = {"side": (side.get("team") or {}).get("name") or side.get("description"), "probability": p}
+    minimum = max(1, int(decimal(contract["minimumTradeQty"]).to_integral_value(rounding=ROUND_CEILING)))
+    for quantity in range(int(wallet.cap / CENT), minimum-1, -1):
+        try:
+            order, quote = quote_order(pick, contract, side["long"], quantity, book, reference, slippage=Decimal(".01"))
+        except WagerError:
+            continue
+        quote["probability"] = p
+        kelly_cap = limit_for_quote(quote, wallet)
+        if decimal(quote["total_estimate"]) <= kelly_cap:
+            return order, {**quote, "kelly_cap": str(kelly_cap)}
+    return None
+
+
+def evaluate(league, event, verified, artifact, stake, slippage, *, orders=None, wallet=None):
     state = model.model_state(league, verified.get("official", {}))
     row = {**verified, "paper": True}
     if not state:
@@ -156,8 +172,9 @@ def evaluate(league, event, verified, artifact, stake, slippage, *, orders=None)
         side = sides[label]
         if side.get("tradable") is True:
             try:
-                if result := best_order_quote(contract, side, p, book, stake, slippage, reference,
-                                              ev_floor=LIVE_EV_FLOOR if orders is not None else MIN_SCREENED_ROI):
+                result = (best_kelly_quote(contract, side, p, book, wallet, reference) if wallet is not None
+                          else best_order_quote(contract, side, p, book, stake, slippage, reference))
+                if result:
                     payload, row["quotes"][label] = result
                     if orders is not None:
                         orders[label] = payload
@@ -191,8 +208,7 @@ def entry_candidate(game, stake, mode, *, any_high_ev=False):
         if not quote or decimal(quote["total_estimate"]) > stake:
             return False
         if mode == "live":
-            return (quote["probability"] - PROBABILITY_HAIRCUT + 1e-12 >= LIVE_CONFIDENCE_FLOOR
-                    and quote["screened_ev"] + 1e-12 >= LIVE_EV_FLOOR)
+            return quote["screened_ev"] + 1e-12 >= LIVE_EV_FLOOR
         return (quote["probability"] > HALFTIME_WIN_FLOOR
                 and qualifies_screened_roi(quote["screened_ev"], high_ev=any_high_ev))
 
@@ -211,7 +227,7 @@ def entry_candidate(game, stake, mode, *, any_high_ev=False):
     if any_high_ev:
         entry["strategy"] = "any_high_ev"
     elif mode == "live":
-        entry["strategy"] = "high_confidence_ev"
+        entry["strategy"] = "ev10_kelly"
     return {"status": "qualified", "entry": entry}
 
 
@@ -273,11 +289,12 @@ def scan(league, stake, slippage, *, paper_db=None, halftime_only=False, live_or
             continue
         try:
             orders = {} if live_orders is not None else None
-            quote_stake = stake if live_orders is None else live_orders.stake_cap()
+            wallet = live_orders.wallet() if live_orders is not None else None
+            quote_stake = stake if live_orders is None else wallet.cap if wallet else None
             if quote_stake is None or quote_stake < CENT:
                 results.append({**verified, "title": title, "pricing_status": "no_live_wallet_budget"})
                 continue
-            row = evaluate(league, event, verified, artifact, quote_stake, slippage, orders=orders)
+            row = evaluate(league, event, verified, artifact, quote_stake, slippage, orders=orders, wallet=wallet)
         except DATA_ERRORS as exc:
             row = {**verified, "paper": True, "pricing_status": "quote_or_recheck_unavailable", "error": str(exc)}
         if live_orders is not None:

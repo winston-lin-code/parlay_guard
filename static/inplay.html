@@ -3,13 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#10171b">
+<meta name="theme-color" content="#0c1114">
 <title>Live EV Scanner | Parlay Guard</title>
 <style>
 :root {
-  color-scheme: dark; font: 16px/1.5 system-ui, sans-serif;
-  --canvas: #10171b; --panel: #172126; --inset: #131d22; --line: #2c3d46;
-  --text: #eef5f5; --muted: #a2b4bd; --mint: #91f0c4; --amber: #f1ce8f; --up: #9af0c8; --down: #ffc0b7;
+  color-scheme: dark; font: 16px/1.5 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --canvas: #0c1114; --panel: #141c21; --inset: #0f171b; --raised: #1a252b; --line: #26343c; --line-strong: #35474f;
+  --text: #eef5f5; --muted: #9db0b9; --faint: #6f838d; --mint: #7fe8b8; --amber: #f1ce8f; --up: #7fe8b8; --down: #ff9f94;
+  --amber-bg: #2b2415; --red-bg: #2e1a1a; --green-bg: #12291f; --blue: #8cc4ff; --blue-bg: #14232f;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -53,15 +55,15 @@ h1 { font-size: clamp(2.25rem, 5vw, 3.6rem); letter-spacing: -.065em; line-heigh
 #games { max-height: 72vh; overflow: auto; padding: 6px; }
 .game { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; text-align: left; gap: 4px 10px; width: 100%;
   padding: 10px 11px; color: var(--text); background: transparent; border: 1px solid transparent; border-radius: 8px; }
-.game:hover { background: #213039; }
-.game[aria-current="true"] { background: #243931; border-color: #406758; }
+.game:hover { background: var(--raised); }
+.game[aria-current="true"] { background: #17302a; border-color: #2f6350; }
 .game strong { font-size: .91rem; overflow-wrap: anywhere; }
 .game .score { font-weight: 700; font-size: .86rem; }
 .game .meta { font-size: .73rem; color: var(--muted); }
 .game .edge { font-size: .78rem; justify-self: end; }
 .is-live { color: var(--mint); }
 .detail { min-height: 320px; overflow: hidden; }
-.detail-header { padding: 20px; background: linear-gradient(125deg, #20342e, #172126 65%); }
+.detail-header { padding: 20px; background: linear-gradient(125deg, #17302a, var(--panel) 65%); }
 .detail-meta { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .market-link { font-size: .83rem; color: var(--muted); }
 .match h2 { font-size: clamp(1.45rem, 3.7vw, 2.6rem); letter-spacing: -.048em; line-height: 1.18; overflow-wrap: anywhere; }
@@ -106,8 +108,125 @@ details > summary { color: var(--muted); font-size: .84rem; }
 .footer-detail p, .footer-detail ul { color: var(--muted); font-size: .85rem; margin-block: 8px 0; }
 #feed-notices > summary { color: var(--amber); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---- Live Polymarket US bets dashboard ---- */
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.live { margin-bottom: 22px; border-color: var(--line-strong); background: linear-gradient(180deg, #16222a, var(--panel) 160px); }
+.live-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 14px; padding: 18px 20px 4px; }
+.live-head h2 { font-size: 1.15rem; letter-spacing: -.02em; }
+.eyebrow { margin: 0; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .09em; color: var(--faint); }
+.live-notice { flex-basis: 100%; margin: 6px 0 0; padding: 8px 11px; border-radius: 8px; border: 1px solid #5b4a22; background: var(--amber-bg); color: var(--amber); font-size: .86rem; }
+.live-notice:empty { display: none; }
+.live-notice::before { content: "Warning · "; font-weight: 700; }
+.kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 12px 20px 18px; }
+.kpi { padding: 12px 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--inset); min-width: 0; }
+.kpi dt { color: var(--muted); font-size: .74rem; font-weight: 650; text-transform: uppercase; letter-spacing: .07em; }
+.kpi dd { margin: 4px 0 0; }
+.kpi-value { display: block; font-size: clamp(1.55rem, 3.4vw, 2.3rem); line-height: 1.12; font-weight: 750; overflow-wrap: anywhere; }
+.kpi-sub { display: block; margin-top: 2px; color: var(--muted); font-size: .8rem; }
+.kpi [data-tone="up"] { color: var(--up); }
+.kpi [data-tone="down"] { color: var(--down); }
+.kpi [data-tone="warn"] { color: var(--amber); }
+.live-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); gap: 0; border-top: 1px solid var(--line); }
+.live-main { padding: 16px 20px 20px; min-width: 0; }
+.live-scan { padding: 16px 18px 20px; border-left: 1px solid var(--line); background: rgb(0 0 0 / .14); min-width: 0; border-radius: 0 0 13px 0; }
+.live-block + .live-block { margin-top: 22px; }
+.block-title { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.block-title h3 { font-size: .95rem; }
+.block-count { color: var(--muted); font-size: .8rem; }
+.live .halftime-list { padding: 0; }
+.live .halftime-list li, .bet-list li { padding: 0; border: 0; }
+.bet-list, .pos-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.bet-list:empty, .pos-list:empty { display: none; }
+.bet { display: grid; gap: 12px; padding: 14px 16px; border: 1px solid var(--line); border-left: 3px solid var(--line-strong); border-radius: 11px; background: var(--raised); }
+.bet[data-tone="open"] { border-left-color: var(--blue); }
+.bet[data-tone="win"] { border-left-color: var(--up); }
+.bet[data-tone="loss"] { border-left-color: var(--down); }
+.bet[data-tone="warn"] { border-left-color: var(--amber); }
+.bet-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 12px; }
+.bet-who { min-width: 0; flex: 1 1 220px; }
+.bet-league { margin: 0 0 3px; font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+.bet-match { margin: 0; font-size: .86rem; color: var(--muted); overflow-wrap: anywhere; }
+.bet-side { margin: 2px 0 0; font-size: 1.28rem; line-height: 1.25; font-weight: 760; letter-spacing: -.025em; overflow-wrap: anywhere; }
+.badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--inset); color: var(--muted); font-size: .76rem; font-weight: 700; white-space: nowrap; line-height: 1.4; }
+.badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.badge[data-tone="open"] { color: var(--blue); background: var(--blue-bg); border-color: #2c4a63; }
+.badge[data-tone="win"], .badge[data-tone="ok"] { color: var(--up); background: var(--green-bg); border-color: #24513f; }
+.badge[data-tone="loss"], .badge[data-tone="error"] { color: var(--down); background: var(--red-bg); border-color: #613333; }
+.badge[data-tone="warn"] { color: var(--amber); background: var(--amber-bg); border-color: #5b4a22; }
+.badge[data-tone="paused"] { color: var(--muted); border-style: dashed; }
+.badge[data-tone="paused"]::before { border-radius: 1px; }
+.bet-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.stat { padding: 8px 10px; border-radius: 8px; background: var(--inset); border: 1px solid var(--line); min-width: 0; }
+.stat dt { color: var(--faint); font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; }
+.stat dd { margin: 2px 0 0; font-size: 1.12rem; font-weight: 720; overflow-wrap: anywhere; }
+.stat dd small { display: block; font-family: inherit; font-size: .72rem; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+.stat [data-tone="up"] { color: var(--up); }
+.stat [data-tone="down"] { color: var(--down); }
+.stat dd[data-tone="na"] { font-family: inherit; font-size: .92rem; font-weight: 600; letter-spacing: 0; color: var(--faint); }
+.bet-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.bet-foot .muted { font-size: .8rem; }
+.btn-link { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 14px; border-radius: 9px; border: 1px solid #2f6350; background: var(--green-bg); color: var(--mint); font-size: .86rem; font-weight: 700; text-decoration: none; white-space: nowrap; }
+.btn-link:hover { background: #1a3a2d; color: #b4f5d6; }
+.btn-link::after { content: "\2197"; margin-left: 6px; }
+.pos { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 12px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--inset); }
+.pos-title { margin: 0; font-weight: 700; font-size: .93rem; overflow-wrap: anywhere; }
+.pos-meta { margin: 2px 0 0; color: var(--muted); font-size: .82rem; }
+.pos .btn-link { min-height: 44px; }
+.empty { margin: 0; padding: 14px 16px; border: 1px dashed var(--line-strong); border-radius: 10px; color: var(--muted); font-size: .88rem; }
+.empty[data-tone="ok"] { border-color: #24513f; }
+.empty[data-tone="warn"] { border-color: #5b4a22; color: var(--amber); }
+.empty[data-tone="error"] { border-color: #613333; color: var(--down); }
+.live .empty[hidden] { display: none !important; }
+.history { margin-top: 22px; border: 1px solid var(--line); border-radius: 11px; background: var(--inset); }
+.history > summary { display: flex; align-items: center; min-height: 48px; padding: 0 16px; color: var(--text); font-weight: 650; font-size: .92rem; }
+.history[open] > summary { border-bottom: 1px solid var(--line); }
+.history-body { padding: 12px; }
+.history .bet { background: var(--panel); }
+.scan-head { margin-bottom: 10px; }
+.scan-group { margin-bottom: 14px; }
+.scan-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 8px; }
+.scan-line .scan-name { font-weight: 700; font-size: .86rem; }
+.scan-line .scan-text { flex-basis: 100%; margin: 0; color: var(--muted); font-size: .8rem; }
+.scan-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.scan-list:empty { display: none; }
+.scan-row { border: 1px solid var(--line); border-radius: 9px; background: var(--inset); }
+.scan-row > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 6px 12px; color: var(--text); font-size: .85rem; list-style: none; }
+.scan-row > summary::-webkit-details-marker { display: none; }
+.scan-row > summary::after { content: "+"; color: var(--faint); font-family: var(--mono); padding-left: 8px; }
+.scan-row[open] > summary::after { content: "\2212"; }
+.scan-row > summary .scan-lg { font-weight: 700; }
+.scan-row > summary .badge { margin-left: auto; font-size: .7rem; padding: 2px 8px; }
+.scan-row > p { margin: 0; padding: 0 12px 11px; color: var(--muted); font-size: .8rem; }
+.scan-row > summary:focus-visible { outline-offset: -2px; border-radius: 9px; }
+.scan-row .scan-sum { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 6px 12px; font-size: .85rem; }
+.scan-row .scan-sum .badge { margin-left: auto; font-size: .7rem; padding: 2px 8px; }
+.scan-row[data-static] { background: transparent; border-style: dashed; }
+.live-scan .scan-sub { margin: 0 0 6px; color: var(--faint); font-size: .78rem; }
+.shell { width: min(1360px, 100% - 56px); }
+@media (min-width: 701px) { .workspace { grid-template-columns: minmax(280px, .7fr) minmax(0, 1.6fr); } }
+@media (max-width: 1000px) {
+  .live-grid { grid-template-columns: 1fr; }
+  .live-scan { border-left: 0; border-top: 1px solid var(--line); border-radius: 0 0 13px 13px; }
+}
 @media (max-width: 700px) {
-  .shell { width: min(100% - 28px, 560px); }
+  .live-head { padding: 14px 14px 2px; }
+  .kpis { grid-template-columns: 1fr 1fr; padding: 10px 14px 14px; gap: 8px; }
+  .kpi:first-child { grid-column: 1 / -1; }
+  .live-main { padding: 14px; }
+  .live-scan { padding: 14px; }
+  .bet { padding: 12px; }
+  .bet-stats { grid-template-columns: 1fr 1fr; }
+  .bet-foot .btn-link { width: 100%; }
+  .pos { grid-template-columns: 1fr; }
+  .pos .btn-link { width: 100%; }
+  .tabs button, .control { min-height: 44px; }
+  .tabs button { padding-inline: 14px; }
+  .game { min-height: 48px; }
+}
+@media (prefers-reduced-motion: no-preference) { .btn-link, .scan-row, .game { transition: background-color .15s, border-color .15s, color .15s; } }
+@media (max-width: 700px) {
+  .shell { width: min(100% - 28px, 640px); }
   main { padding-top: 24px; }
   .hero { align-items: start; flex-direction: column; gap: 7px; margin-bottom: 16px; }
   .workspace { grid-template-columns: 1fr; gap: 12px; }
@@ -132,6 +251,55 @@ details > summary { color: var(--muted); font-size: .84rem; }
     <div><h1>Live EV Scanner</h1><p>Scores, Polymarket prices, and screened EV by game.</p></div>
     <p class="feed" id="feed" role="status">Waiting for data</p>
   </header>
+  <section class="panel live" id="live-bets-panel" aria-labelledby="live-bets-heading" hidden>
+    <header class="live-head">
+      <div><p class="eyebrow">Strategy desk</p><h2 id="live-bets-heading">Live Polymarket US bets</h2>
+        <p class="muted" id="live-strategy-description"></p></div>
+      <p id="live-bets-record" hidden></p>
+      <p class="live-notice" id="live-bets-status" role="status"></p>
+    </header>
+    <dl class="kpis" aria-label="Strategy summary">
+      <div class="kpi"><dt>Win–loss record</dt><dd><span class="kpi-value num" id="kpi-record">—</span><span class="kpi-sub" id="kpi-record-sub">Waiting for order history</span></dd></div>
+      <div class="kpi"><dt>Realized P&amp;L</dt><dd><span class="kpi-value num" id="kpi-pnl">—</span><span class="kpi-sub" id="kpi-pnl-sub">Settled orders only</span></dd></div>
+      <div class="kpi"><dt>Scanner freshness</dt><dd><span class="kpi-value num" id="kpi-fresh">—</span><span class="kpi-sub" id="kpi-fresh-sub">Waiting for first scan</span></dd></div>
+    </dl>
+    <div class="live-grid">
+      <div class="live-main">
+        <section class="live-block" aria-labelledby="bets-now-heading">
+          <div class="block-title"><h3 id="bets-now-heading">Current strategy bets</h3><span class="block-count" id="bets-now-count"></span></div>
+          <p class="empty" id="live-bets-empty">No current strategy bets</p>
+          <ul class="bet-list" id="live-bets-current"></ul>
+        </section>
+        <section class="live-block" aria-labelledby="positions-heading">
+          <div class="block-title"><h3 id="positions-heading">Open account positions</h3><span class="block-count" id="positions-count"></span></div>
+          <p class="empty" id="live-account-empty"></p>
+          <ul class="pos-list" id="live-account-positions"></ul>
+        </section>
+        <details class="history">
+          <summary>Order history <span class="block-count" id="history-count" style="margin-left:8px"></span></summary>
+          <div class="history-body">
+            <p class="empty" id="live-bets-history-empty">No closed orders</p>
+            <ul class="bet-list" id="live-bets-history"></ul>
+          </div>
+        </details>
+      </div>
+      <aside class="live-scan" aria-labelledby="scan-heading">
+        <div class="scan-head"><p class="eyebrow">Scanner activity</p><h3 id="scan-heading" class="sr-only">Scanner activity</h3></div>
+        <div class="scan-group">
+          <div class="scan-line"><span class="scan-name">Pregame</span><span class="badge" id="live-pregame-badge" data-tone="warn">Waiting</span><p class="scan-text" id="live-pregame-status"></p></div>
+          <ul class="scan-list" id="live-pregame-leagues"></ul>
+        </div>
+        <section class="scan-group" aria-labelledby="halftime-scan-heading">
+          <h3 class="scan-name" id="halftime-scan-heading">Halftime &amp; intermission</h3>
+          <div class="scan-line"><span class="badge" id="live-scan-badge" data-tone="warn">Waiting</span><p class="scan-text" id="live-scan-status"></p></div>
+          <ul class="scan-list" id="live-scan-leagues"></ul>
+          <div class="scan-line"><span class="badge" id="live-native-badge" data-tone="warn">Waiting</span><p class="scan-text" id="live-native-status"></p></div>
+          <ul class="scan-list" id="live-native-leagues"></ul>
+        </section>
+        <p class="scan-text">ITF tennis and CS2 live orders paused</p>
+      </aside>
+    </div>
+  </section>
   <div class="toolbar">
     <div class="tabs" id="phases" role="group" aria-label="Scanner views">
       <button type="button" data-phase="all" aria-pressed="true">All games</button>
@@ -189,27 +357,6 @@ details > summary { color: var(--muted); font-size: .84rem; }
     <details class="halftime-coverage" id="halftime-coverage" hidden>
       <summary id="halftime-coverage-label">Other live games</summary>
       <ul class="halftime-list" id="halftime-other"></ul>
-    </details>
-  </section>
-  <section class="panel" id="live-bets-panel" aria-labelledby="live-bets-heading" hidden>
-    <header class="list-header"><h2 id="live-bets-heading">Live Polymarket US bets</h2><p id="live-bets-record"></p></header>
-    <p id="live-scan-status" class="muted"></p>
-    <ul id="live-scan-leagues" class="muted"></ul>
-    <p id="live-pregame-status" class="muted"></p>
-    <ul id="live-pregame-leagues" class="muted"></ul>
-    <p id="live-native-status" class="muted"></p>
-    <ul id="live-native-leagues" class="muted"></ul>
-    <p class="muted" id="live-bets-status" role="status"></p>
-    <h3>Current strategy bets</h3>
-    <p class="muted" id="live-bets-empty">No current strategy bets</p>
-    <ul class="halftime-list" id="live-bets-current"></ul>
-    <h3>Open account positions</h3>
-    <p class="muted" id="live-account-empty"></p>
-    <ul class="halftime-list" id="live-account-positions"></ul>
-    <details class="halftime-coverage">
-      <summary>Order history</summary>
-      <p class="muted" id="live-bets-history-empty">No closed orders</p>
-      <ul class="halftime-list" id="live-bets-history"></ul>
     </details>
   </section>
   <section class="panel" id="pro-halftime-panel" aria-labelledby="pro-halftime-heading" hidden>
@@ -661,7 +808,7 @@ function renderProHalftime(now, league, query) {
   const useLeague = value => !league || value.toUpperCase() === league;
   text('pro-halftime-mode', live ? 'Real-money auto orders' : scan?.paper_logging ? 'Paper logging on' : 'Research preview');
   text('pro-halftime-rule', live
-    ? '5% of current bankroll · $50 bankroll ceiling · 20% open exposure limit · Screened confidence ≥ 85% · Screened EV ≥ 15%'
+    ? 'Quarter-Kelly · 2% per trade · $50 bankroll ceiling · 20% open exposure limit · Screened US EV ≥ 10%'
     : '$' + Number(scan?.stake_cap || 10).toFixed(0) +
       ' all-in cap · Win probability above 60% · Screened ROI strictly between 0% and 5%');
   text('pro-halftime-history', live ? 'Recent real orders' : 'Recent paper entries');
@@ -721,118 +868,282 @@ function renderProHalftime(now, league, query) {
 }
 
 let liveBetsFingerprint;
+const signedDollars = value => {
+  const amount = Number(value);
+  return (amount < 0 ? '−' : amount > 0 ? '+' : '') + '$' + Math.abs(amount).toFixed(2);
+};
+const capital = value => value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
+const finiteOrNull = value => value != null && value !== '' && Number.isFinite(Number(value)) ? Number(value) : null;
+
+function badge(label, tone) {
+  const item = element('span', label, 'badge');
+  if (tone) item.dataset.tone = tone;
+  return item;
+}
+
+function setBadge(id, label, tone) {
+  $(id).dataset.tone = tone;
+  text(id, label);
+}
+
+// Compact, expandable league row. The summary carries name and state; the body keeps the full original detail text.
+function scanRow(key, name, label, tone, detail) {
+  const row = document.createElement('details');
+  row.className = 'scan-row';
+  row.dataset.key = key;
+  const summary = document.createElement('summary');
+  summary.append(element('span', name, 'scan-lg'), badge(label, tone));
+  row.append(summary, element('p', detail));
+  return row;
+}
+
+function setScanRows(list, key, rows) {
+  if (list.dataset.fingerprint === key) return;
+  list.dataset.fingerprint = key;
+  const open = new Set([...list.querySelectorAll('details[open]')].map(item => item.dataset.key));
+  list.replaceChildren(...rows.map(row => {
+    if (open.has(row.dataset.key)) row.open = true;
+    const item = document.createElement('li');
+    item.append(row);
+    return item;
+  }));
+}
+
+function addMarketLink(parent, url, label) {
+  if (url?.startsWith('https://polymarket.us/')) {
+    const link = element('a', 'View on Polymarket US', 'btn-link');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    if (label) link.setAttribute('aria-label', 'View on Polymarket US: ' + label);
+    parent.append(link);
+    return true;
+  }
+  return false;
+}
+
+function stat(label, value, sub, tone) {
+  const box = element('div', '', 'stat');
+  const dd = element('dd', value, 'num');
+  if (tone) dd.dataset.tone = tone;
+  if (sub) dd.append(element('small', sub));
+  box.append(element('dt', label), dd);
+  return box;
+}
+
+function betCard(entry) {
+  const quote = entry.quote || {};
+  const limit = Number(quote.limit);
+  const hasLimit = quote.limit != null && limit > 0 && limit < 1;
+  const ev = finiteOrNull(quote.screened_ev);
+  const cost = finiteOrNull(quote.total_estimate);
+  const settlement = entry.settlement;
+  const status = settlement ? capital(readableStatus(settlement.outcome)) + ' · ' + signedDollars(settlement.realized_pnl)
+    : entry.state === 'ORDER_STATE_FILLED' ? 'Open · awaiting exchange settlement' : capital(readableStatus(entry.state));
+  const tone = settlement ? (settlement.outcome === 'win' ? 'win' : settlement.outcome === 'loss' ? 'loss' : '')
+    : entry.state === 'ORDER_STATE_FILLED' ? 'open'
+    : /unknown|pending|submitted/.test(readableStatus(entry.state)) ? 'warn' : '';
+  const row = document.createElement('li');
+  const card = element('article', '', 'bet');
+  if (tone) card.dataset.tone = tone;
+
+  const top = element('div', '', 'bet-top');
+  const who = element('div', '', 'bet-who');
+  who.append(element('p', entry.league ? entry.league.toUpperCase() : '', 'bet-league'));
+  if (quote.market) who.append(element('p', quote.market, 'bet-match'));
+  who.append(element('p', quote.side || entry.event, 'bet-side'));
+  top.append(who, badge(status, tone));
+
+  const stats = element('dl', '', 'bet-stats');
+  stats.append(
+    stat('Limit price', hasLimit ? price(limit) : 'Unavailable', hasLimit ? 'per contract' : '', hasLimit ? '' : 'na'),
+    stat('Decimal odds', hasLimit ? (1 / limit).toFixed(2) : 'Unavailable', hasLimit ? 'at limit' : '', hasLimit ? '' : 'na'),
+    stat('Screened EV', ev === null ? 'Unavailable' : edge(ev), '', ev === null ? 'na' : ev > 0 ? 'up' : ev < 0 ? 'down' : ''),
+    stat('Quoted cost', cost === null ? 'Unavailable' : '$' + cost.toFixed(2), cost === null ? '' : 'all-in estimate', cost === null ? 'na' : ''));
+  // Preserve the labelled text for each stat on small screens and assistive tech.
+  const foot = element('div', '', 'bet-foot');
+  const placed = entry.recorded_at && Number.isFinite(Date.parse(entry.recorded_at))
+    ? 'Placed ' + proTipTime.format(new Date(entry.recorded_at)) : '';
+  foot.append(element('span', placed, 'muted'));
+  if (!addMarketLink(foot, entry.market_url, [quote.side, quote.market].filter(Boolean).join(' · '))) {
+    foot.append(element('span', 'Polymarket US link unavailable', 'muted'));
+  }
+  card.append(top, stats, foot);
+  row.append(card);
+  return row;
+}
+
 function renderLiveBets(scan, pregame, halftime) {
   $('live-bets-panel').hidden = !scan?.live_ordering;
   if (!scan?.live_ordering) return;
+  text('live-strategy-description', scan.strategy === 'ev10_kelly'
+    ? 'Screened US EV ≥ 10% · Quarter-Kelly · 2% per-trade cap' : '');
   const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(scan.updated_utc)) / 1000));
   const hasScan = Boolean(scan.updated_utc) && Number.isFinite(seconds);
+  const delayed = hasScan && seconds > 30;
   const scanState = offline ? 'Halftime scanner connection interrupted'
     : !hasScan ? 'Waiting for first halftime scan'
-    : seconds > 30 ? 'Halftime scanner update delayed' : 'Halftime scanner active';
-  text('live-scan-status', scanState + (hasScan
-    ? ' · Last check ' + clockTime.format(new Date(scan.updated_utc)) + ' (' + seconds + 's ago)' : ''));
-  const scanKey = JSON.stringify(scan.scans || []);
-  const scanList = $('live-scan-leagues');
-  if (scanList.dataset.fingerprint !== scanKey) {
-    scanList.dataset.fingerprint = scanKey;
-    scanList.replaceChildren(...(scan.scans || []).map(item => {
-      const name = item.league.toUpperCase();
-      if (item.status === 'no_live_listings') {
-        return element('li', name + ' · No live markets' + (item.next_start_et
-          ? ' · Next listed game ' + proTipTime.format(new Date(item.next_start_et)) : ''));
-      }
-      if (item.status) return element('li', name + ' · ' + readableStatus(item.status));
-      const games = item.games || [];
-      const priced = games.filter(game => game.pricing_status === 'priced').length;
-      const missed = games.filter(game => game.halftime_live?.status === 'outside_probability_or_roi_band').length;
-      return element('li', name + ' · ' + item.listings_checked + ' live markets checked · ' +
-        priced + ' fresh halftime quotes · ' + missed + ' below the confidence or EV threshold');
-    }));
-  }
+    : delayed ? 'Halftime scanner update delayed' : 'Halftime scanner active';
+  const lastCheck = hasScan ? ' · Last check ' + clockTime.format(new Date(scan.updated_utc)) + ' (' + seconds + 's ago)' : '';
+  text('live-scan-status', scanState + lastCheck);
+  setBadge('live-scan-badge', offline ? 'Disconnected' : !hasScan ? 'Waiting' : delayed ? 'Delayed'
+    : scan.warning ? 'Feed issue' : 'Active', offline || scan.warning && hasScan && !delayed ? 'error' : !hasScan || delayed ? 'warn' : 'ok');
+  text('kpi-fresh', hasScan && !offline ? seconds + 's' : offline ? 'Offline' : '—');
+  $('kpi-fresh').dataset.tone = offline ? 'down' : delayed ? 'warn' : hasScan ? 'up' : '';
+  text('kpi-fresh-sub', offline ? 'Connection interrupted' : !hasScan ? 'Waiting for first scan'
+    : (delayed ? 'Delayed · ' : 'Active · ') + 'last check ' + clockTime.format(new Date(scan.updated_utc)));
+
+  const staleHalftime = offline || delayed;
+  const halftimeScans = scan.scans || [];
+  const feedErrors = halftimeScans.filter(item => item.status === 'feed_unavailable').length;
+  setScanRows($('live-scan-leagues'), JSON.stringify([halftimeScans, staleHalftime]), halftimeScans.map(item => {
+    const name = item.league.toUpperCase();
+    if (item.status === 'no_live_listings') {
+      return scanRow(name, name, 'No live markets', '', name + ' · No live markets' + (item.next_start_et
+        ? ' · Next listed game ' + proTipTime.format(new Date(item.next_start_et)) : ''));
+    }
+    if (item.status) {
+      const error = item.status === 'feed_unavailable';
+      return scanRow(name, name, error ? 'Feed error' : 'Waiting', error ? 'error' : 'warn',
+        name + ' · ' + readableStatus(item.status));
+    }
+    const games = item.games || [];
+    const priced = games.filter(game => game.pricing_status === 'priced').length;
+    const missed = games.filter(game => game.halftime_live?.status === 'outside_probability_or_roi_band').length;
+    return scanRow(name, name, staleHalftime ? 'Stale' : item.listings_checked + ' checked', staleHalftime ? 'warn' : 'ok',
+      name + ' · ' + item.listings_checked + ' live markets checked · ' +
+      priced + ' fresh halftime quotes · ' + missed + ' below the confidence or EV threshold');
+  }));
+
   const pregameUpdated = Date.parse(pregame?.updated_utc);
-  const pregameState = pregame?.warning || (!Number.isFinite(pregameUpdated) ? 'Waiting for first pregame scan'
-    : offline || Date.now() - pregameUpdated > 45000 ? 'Pregame scanner update delayed' : 'Pregame scanner active');
-  text('live-pregame-status', pregameState + (Number.isFinite(pregameUpdated)
+  const pregameKnown = Number.isFinite(pregameUpdated);
+  const pregameDelayed = offline || (pregameKnown && Date.now() - pregameUpdated > 45000);
+  const pregameScans = pregame?.scans || [];
+  const pregameLimited = pregameScans.some(row => !row.read_only && (row.status === 'rate_limited' || row.rate_limited > 0));
+  const pregameState = pregame?.warning || (!pregameKnown ? 'Waiting for first pregame scan'
+    : pregameDelayed ? 'Pregame scanner update delayed'
+    : pregameLimited ? 'Polymarket US limited some pregame requests' : 'Pregame scanner active');
+  text('live-pregame-status', pregameState + (pregameKnown
     ? ' · Last check ' + clockTime.format(new Date(pregameUpdated)) : ''));
-  const pregameList = $('live-pregame-leagues');
-  const pregameKey = JSON.stringify(pregame?.scans || []);
-  if (pregameList.dataset.fingerprint !== pregameKey) {
-    pregameList.dataset.fingerprint = pregameKey;
-    pregameList.replaceChildren(...(pregame?.scans || []).map(item => element('li', [
-      item.league, item.signals + ' high-confidence signals', item.quotes + ' priced on Polymarket US',
+  setBadge('live-pregame-badge', pregame?.warning ? 'Feed issue' : !pregameKnown ? 'Waiting'
+    : pregameDelayed ? 'Delayed' : pregameLimited ? 'Rate limited' : 'Active',
+    pregame?.warning ? 'error' : !pregameKnown || pregameDelayed || pregameLimited ? 'warn' : 'ok');
+  const womensDelayed = item => offline || Date.now() - Date.parse(item.updated_utc) > 150000;
+  setScanRows($('live-pregame-leagues'), JSON.stringify([pregameScans, pregameDelayed, pregameScans.map(womensDelayed)]), pregameScans.map(item => {
+    if (item.us_native) {
+      const stale = item.read_only ? womensDelayed(item) : pregameDelayed;
+      const issue = item.status === 'feed_unavailable';
+      const limited = item.status === 'rate_limited' || item.rate_limited > 0;
+      const row = scanRow(item.league, item.league,
+        issue ? 'Feed unavailable' : limited ? 'Rate limited' : stale ? 'Stale' : !item.scheduled ? 'No games'
+          : item.read_only ? 'Read-only' : item.qualifying ? item.qualifying + ' qualified' : 'Live',
+        issue ? 'error' : limited || stale ? 'warn' : item.qualifying && !item.read_only ? 'ok' : '',
+        issue ? 'Could not refresh the scheduled games or US listings.' :
+          item.status === 'rate_limited' ? 'Polymarket US asked the scanner to wait. It will retry automatically.' :
+          [item.scheduled + ' scheduled · ' + item.quotes + ' US moneylines priced',
+            item.read_only ? item.signals + ' high-confidence signals · ' + item.qualifying + ' met both research thresholds'
+              : item.signals + ' matched ESPN forecasts · ' + item.qualifying + ' met EV and Kelly checks',
+            item.submitted ? item.submitted + ' submitted' : '',
+            item.budget_blocked ? item.budget_blocked + ' blocked by wallet budget or availability' : '',
+            item.unmatched ? item.unmatched + ' US listings unmatched' : '',
+            item.forecast_unavailable ? item.forecast_unavailable + ' ESPN forecasts unavailable' : '',
+            item.unpriced ? item.unpriced + ' lacked a fresh executable quote' : '',
+            item.rate_limited ? item.rate_limited + ' quotes skipped during US cooldown' : '',
+            item.read_only ? 'ESPN forecasts · $2.50 reference stake' : 'Polymarket US moneylines · ESPN forecasts'].filter(Boolean).join(' · '));
+      for (const pick of (item.picks || []).slice(0, 6)) {
+        row.append(element('p', [pick.game, pick.side, pct(pick.confidence) + ' screened confidence',
+          edge(pick.ev) + ' EV', price(Number(pick.limit)) + ' limit'].filter(Boolean).join(' · ')));
+      }
+      return row;
+    }
+    return scanRow(item.league, item.league,
+    pregameDelayed ? 'Stale' : item.qualifying > 0 ? item.qualifying + ' qualifying' : 'None qualifying',
+    pregameDelayed ? 'warn' : item.qualifying > 0 ? 'ok' : '',
+    [item.league, item.signals + ' high-confidence signals', item.quotes + ' priced on Polymarket US',
       item.qualifying + ' met US EV threshold',
       item.unmatched ? item.unmatched + ' US listings unmatched' : '',
       item.unpriced ? item.unpriced + ' lacked a fresh executable quote' : '',
       item.budget_blocked ? item.budget_blocked + ' blocked by wallet budget or availability' : '',
-    ].filter(Boolean).join(' · '))));
-  }
-  const nativeList = $('live-native-leagues');
+    ].filter(Boolean).join(' · '));
+  }));
+
   const nativeRows = halftime?.live_results || [];
-  text('live-native-status', 'Additional halftime scans · ' +
-    (halftime?.updated_utc ? clockTime.format(new Date(halftime.updated_utc)) : 'waiting') +
-    ' · ITF tennis and CS2 live orders paused');
-  const nativeKey = JSON.stringify(nativeRows);
-  if (nativeList.dataset.fingerprint !== nativeKey) {
-    nativeList.dataset.fingerprint = nativeKey;
-    nativeList.replaceChildren(...nativeRows.map(item => element('li', item.league + ' · ' +
-      item.checked + ' checked · ' + item.qualifying + ' qualified · ' + item.submitted + ' submitted')));
-  }
+  const nativeAt = Date.parse(halftime?.updated_utc);
+  const nativeStale = Number.isFinite(nativeAt) && Date.now() - nativeAt > 45000;
+  const nativeWarnings = halftime?.warnings || [];
+  const nativeError = nativeWarnings.length > 0;
+  setBadge('live-native-badge', offline ? 'Disconnected' : nativeError ? 'Feed issue' :
+    !Number.isFinite(nativeAt) ? 'Waiting' : nativeStale ? 'Delayed' : 'Active',
+    offline || nativeError ? 'error' : !Number.isFinite(nativeAt) || nativeStale ? 'warn' : 'ok');
+  text('live-native-status', 'Basketball and football · ' +
+    (Number.isFinite(nativeAt) ? 'Last check ' + clockTime.format(new Date(nativeAt)) : 'Waiting for first scan') +
+    (nativeError ? ' · ' + nativeWarnings.join(' · ') : ''));
+  setScanRows($('live-native-leagues'), JSON.stringify([nativeRows, nativeWarnings, offline, nativeStale]),
+    nativeRows.map(item => {
+      const warning = nativeWarnings.find(message => message.startsWith(item.league + ' '));
+      const [label, tone] = offline || nativeStale ? ['Stale', 'warn']
+        : warning?.includes('rate limited') ? ['Rate limited', 'warn'] : warning ? ['Feed issue', 'error']
+        : item.submitted ? [item.submitted + ' submitted', 'ok']
+        : item.qualifying ? [item.qualifying + ' qualified', 'ok']
+        : item.checked ? ['None qualified', ''] : ['No games at halftime', ''];
+      return scanRow(item.league, item.league, label, tone,
+        [warning, item.checked + ' checked', item.qualifying + ' qualified', item.submitted + ' submitted']
+          .filter(Boolean).join(' · '));
+    }));
+
   text('live-bets-status', offline ? 'Connection interrupted' : scan.warning || '');
+
   const bets = scan.live_bets;
+  const current = bets?.current || [], history = bets?.history || [];
+  // Explain why the strategy list is empty: a healthy scan differs from a stale scan or a feed problem.
+  const [emptyTone, emptyText] = offline ? ['error', 'No current strategy bets shown · Connection interrupted, so this list may be out of date']
+    : !hasScan ? ['warn', 'No current strategy bets · Waiting for the first scan']
+    : scan.warning ? ['error', 'No current strategy bets · Scanner reported a feed problem']
+    : delayed ? ['warn', 'No current strategy bets · Scanner update delayed, so this list may be out of date']
+    : feedErrors ? ['error', 'No current strategy bets · ' + feedErrors + (feedErrors === 1 ? ' league feed' : ' league feeds') + ' unavailable']
+    : nativeError ? ['error', 'No current strategy bets · Halftime coverage is incomplete for this scan']
+    : ['ok', 'No current strategy bets · Scanner active, nothing qualifies right now'];
+  text('live-bets-empty', emptyText);
+  $('live-bets-empty').dataset.tone = emptyTone;
+
   const key = JSON.stringify(bets || null);
   if (key === liveBetsFingerprint) return;
   liveBetsFingerprint = key;
+  const record = bets?.record;
   text('live-bets-record', bets
-    ? bets.record.wins + ' W · ' + bets.record.losses + ' L · ' + bets.record.even +
-      ' even · ' + signedDollars(bets.record.realized_pnl) + ' realized'
+    ? record.wins + ' W · ' + record.losses + ' L · ' + record.even +
+      ' even · ' + signedDollars(record.realized_pnl) + ' realized'
     : 'Waiting for order history');
-  function signedDollars(value) {
-    const amount = Number(value);
-    return (amount < 0 ? '−' : amount > 0 ? '+' : '') + '$' + Math.abs(amount).toFixed(2);
-  }
-  function betItem(entry) {
-    const row = element('li', '');
-    const quote = entry.quote || {};
-    const limit = Number(quote.limit);
-    const odds = limit > 0 && limit < 1
-      ? 'Limit ' + price(limit) + ' per contract (' + (1 / limit).toFixed(2) + ' decimal odds)'
-      : 'Limit odds unavailable';
-    const screenedEv = quote.screened_ev != null && Number.isFinite(Number(quote.screened_ev))
-      ? 'Screened EV ' + edge(Number(quote.screened_ev)) : 'Screened EV unavailable';
-    const settlement = entry.settlement;
-    const status = settlement ? readableStatus(settlement.outcome) + ' · ' + signedDollars(settlement.realized_pnl)
-      : entry.state === 'ORDER_STATE_FILLED' ? 'Open · awaiting exchange settlement' : readableStatus(entry.state);
-    row.append(element('strong', quote.side || entry.event),
-      element('p', [entry.league.toUpperCase(), quote.market, status,
-        quote.total_estimate != null ? '$' + Number(quote.total_estimate).toFixed(2) + ' quoted cost' : '']
-        .filter(Boolean).join(' · '), 'muted'),
-      element('p', odds + ' · ' + screenedEv));
-    addMarketLink(row, entry.market_url);
-    return row;
-  }
-  function addMarketLink(row, url) {
-    if (url?.startsWith('https://polymarket.us/')) {
-      const link = element('a', 'View on Polymarket US');
-      link.href = url;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      row.append(link);
-    }
-  }
-  const current = bets?.current || [], history = bets?.history || [];
+  text('kpi-record', record ? record.wins + '–' + record.losses : '—');
+  const settled = record ? record.wins + record.losses : 0;
+  text('kpi-record-sub', record ? [record.wins + record.losses + record.even + ' settled',
+    record.even ? record.even + ' even' : '', settled ? pct(record.wins / settled) + ' win rate' : ''].filter(Boolean).join(' · ')
+    : 'Waiting for order history');
+  const pnl = record ? Number(record.realized_pnl) : NaN;
+  text('kpi-pnl', Number.isFinite(pnl) ? signedDollars(pnl) : '—');
+  $('kpi-pnl').dataset.tone = pnl > 0 ? 'up' : pnl < 0 ? 'down' : '';
+  text('kpi-pnl-sub', Number.isFinite(pnl) ? 'Realized on settled orders' : 'Waiting for order history');
+
   $('live-bets-empty').hidden = !bets || current.length > 0;
   $('live-bets-history-empty').hidden = !bets || history.length > 0;
-  $('live-bets-current').replaceChildren(...current.map(betItem));
-  $('live-bets-history').replaceChildren(...history.map(betItem));
+  text('bets-now-count', current.length ? current.length + ' open' : '');
+  text('history-count', history.length ? '(' + history.length + ')' : '');
+  $('live-bets-current').replaceChildren(...current.map(betCard));
+  $('live-bets-history').replaceChildren(...history.map(betCard));
   const positions = bets?.account_positions;
   text('live-account-empty', positions ? 'No open account positions' : 'Waiting for account positions');
   $('live-account-empty').hidden = Boolean(positions?.length);
+  text('positions-count', positions?.length ? positions.length + ' open' : '');
   $('live-account-positions').replaceChildren(...(positions || []).map(position => {
-    const row = element('li', '');
-    row.append(element('strong', position.title),
+    const row = document.createElement('li');
+    const card = element('article', '', 'pos');
+    const info = element('div', '');
+    info.append(element('p', position.title, 'pos-title'),
       element('p', [position.outcome, position.direction, position.quantity + ' contracts']
-        .filter(Boolean).join(' · '), 'muted'));
-    addMarketLink(row, position.market_url);
+        .filter(Boolean).join(' · '), 'pos-meta'));
+    card.append(info);
+    addMarketLink(card, position.market_url, position.title);
+    row.append(card);
     return row;
   }));
 }
@@ -874,7 +1185,7 @@ function renderWcbb(now, query) {
   const matches = row => !query || (row.title + ' ' + (row.side || '')).toLowerCase().includes(query);
   const games = current ? (scan.games || []).filter(matches).map(row => {
     if (!row.quote_utc || age(row.quote_utc, now) <= 15000) return row;
-    return {...row, ask:null, screened_ev:null, probability:null,
+    return {...row, ask:null, screened_ev:null, probability:null, espn_probability:null,
       status:row.status === 'paper_entry_logged' ? row.status : 'no_fresh_book'};
   }) : [];
   const entries = (scan?.entries || []).filter(matches);
@@ -911,6 +1222,7 @@ function renderWcbb(now, query) {
     if (game.side) numbers.append(element('p', game.side));
     if (Number.isFinite(game.probability)) numbers.append(element('small', 'Win probability ' + pct(game.probability)));
     if (Number.isFinite(game.ask)) numbers.append(element('small', 'Best ask ' + price(game.ask)));
+    if (Number.isFinite(game.espn_probability)) numbers.append(element('small', 'Raw ESPN ' + pct(game.espn_probability)));
     if (Number.isFinite(game.screened_ev)) numbers.append(element('small', 'Screened EV ' + edge(game.screened_ev)));
     row.append(info, numbers);
     return row;

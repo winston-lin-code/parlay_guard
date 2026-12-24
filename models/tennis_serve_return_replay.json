@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "features": [
+    "set3_game_margin",
+    "live_serve_won",
+    "opponent_serve_won",
+    "hard",
+    "clay",
+    "grass"
+  ],
+  "weights": [
+    0.047401866902099625,
+    0.13892609133635025,
+    0.015213516764370407,
+    0.03871380858734432,
+    -0.13195157351250908,
+    0.0930991218612424
+  ],
+  "intercept": 0.9120248524136039,
+  "trained_years": [
+    2016,
+    2020
+  ],
+  "calibrated_years": [
+    2021,
+    2022
+  ],
+  "holdout_years": [
+    2023,
+    2025
+  ],
+  "training_size": 275,
+  "calibration_size": 176,
+  "holdout_size": 315,
+  "brier": 0.12714408132298288,
+  "log_loss": 0.4293902704141574,
+  "constant_baseline_brier": 0.12897348074904896,
+  "threshold_sample": 315,
+  "threshold_win_rate": 0.8698412698412699
+}

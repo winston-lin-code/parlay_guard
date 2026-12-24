@@ -42,7 +42,7 @@ def main():
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--live-halftime", action="store_true",
-                        help="Submit qualifying Polymarket US MLB/NHL halftime orders at 5%% of equity, "
+                        help="Submit qualifying Polymarket US orders using +10%% screened EV and quarter-Kelly (2%% cap), "
                              "with a $50 bankroll ceiling and 20%% open-exposure cap")
     parser.add_argument("--env-file", type=Path, help="Polymarket US credentials for --live-halftime")
     args = parser.parse_args()

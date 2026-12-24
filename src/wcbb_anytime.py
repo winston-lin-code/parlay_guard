@@ -19,6 +19,8 @@ LEAGUE = "WCBB"
 STAKE = Decimal("5.00")
 MIN_PRICE = Decimal(".20")
 MIN_PROBABILITY = Decimal(".60")
+NEUTRAL_PROBABILITY = Decimal(".50")
+ESPN_CONFIDENCE_WEIGHT = Decimal(".75")
 MIN_EV = Decimal(".05")
 SLIPPAGE = Decimal(".01")
 SCORE_DELAY = 15
@@ -116,9 +118,12 @@ def scan_game(game, listings, previous):
         if not estimate:
             return {**row, "status": "waiting_for_probability"}, None
         home_probability, score_at = estimate
-        selected = "home" if home_probability >= Decimal(".50") else "away"
-        probability = home_probability if selected == "home" else ONE - home_probability
-        row.update(side=display_team(game["teams"][selected]), probability=float(probability), status="below_probability",
+        selected = "home" if home_probability >= NEUTRAL_PROBABILITY else "away"
+        raw_probability = home_probability if selected == "home" else ONE - home_probability
+        # Temper ESPN confidence pending validation on a larger WCBB sample.
+        probability = NEUTRAL_PROBABILITY + ESPN_CONFIDENCE_WEIGHT * (raw_probability - NEUTRAL_PROBABILITY)
+        row.update(side=display_team(game["teams"][selected]), probability=float(probability),
+                   espn_probability=float(raw_probability), status="below_probability",
                    quote_utc=quoted.isoformat())
         if probability <= MIN_PROBABILITY:
             return row, None
@@ -145,7 +150,8 @@ def scan_game(game, listings, previous):
         entry = {"game_id": game["id"], "event": event["slug"], "market": contract["slug"],
                  "title": row["title"], "side": row["side"], "long": long, "quote_utc": quoted.isoformat(),
                  "score_utc": score_at.isoformat(), "checkpoint": row["checkpoint"], "clock": row["clock"],
-                 "probability": row["probability"], "screened_ev": float(ev), "ask": row["ask"], "limit": quote["limit"],
+                 "probability": row["probability"], "espn_probability": row["espn_probability"],
+                 "screened_ev": float(ev), "ask": row["ask"], "limit": quote["limit"],
                  "fee": quote["fee_estimate"], "cost": quote["total_estimate"], "quantity": quote["quantity"]}
         return {**row, "status": "pending_recheck"}, entry
     except halftime_paper.FEED_ERRORS:
@@ -181,9 +187,7 @@ def settle(path):
 
     def get_settlement(entry):
         try:
-            market = public(f"/v1/markets/slug/{entry['market']}")["market"]
-            if market.get("slug") != entry["market"] or market.get("status") != "MARKET_STATUS_RESOLVED":
-                return None
+            # Resolved contracts can disappear from listings while settlement remains available.
             result = public(f"/v1/markets/{entry['market']}/settlement")
             if result.get("slug") == entry["market"]:
                 price = decimal(result["settlement"])

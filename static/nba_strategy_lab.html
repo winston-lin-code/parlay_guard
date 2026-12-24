@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NBA Live Strategy Lab · Parlay Guard</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui;background:#0d1420;color:#edf2fc}
+body{max-width:1200px;padding:24px;margin:auto}
+a{color:#9cc8ff} table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+td,th{text-align:left;padding:9px 12px;border-bottom:1px solid #34445b;white-space:nowrap}
+.scroll{overflow:auto}.card,details{padding:14px;border:1px solid #34445b;border-radius:9px;background:#182338;margin:8px 0}
+pre{white-space:pre-wrap;overflow-wrap:anywhere} select{font:inherit;padding:5px}
+canvas{width:100%;max-width:800px;height:225px}
+</style>
+<a href="/">Parlay Guard</a>
+<h1>NBA Live Strategy Lab</h1>
+<section class="card" id="health" aria-live="polite">Connecting to the laptop…</section>
+<h2>Live games</h2>
+<div id="games"></div>
+<h2>Recorded checkpoint observations</h2>
+<div id="checkpoints"></div>
+<h2>Live paper accounts and settlements</h2>
+<p id="accounts"></p>
+<div id="positions"></div>
+<h2>Historical modeled-price proxy results</h2>
+<p>Each evaluation season starts at $200. Quotes and fill depth were unavailable in the historical archive. The continuous-bankroll export compounds through all evaluation seasons.</p>
+<label>Checkpoint <select id="filter"><option value="">All checkpoints</option></select></label>
+<label>Model <select id="model-filter"><option value="">All models</option></select></label>
+<label>Minimum probability <select id="threshold-filter"><option value="">All thresholds</option></select></label>
+<div class="scroll"><table>
+<thead><tr><th>Season</th><th>Checkpoint</th><th>Model</th><th>Threshold</th><th>Positions</th><th>Win rate</th><th>Brier</th><th>Calibration error</th><th>ROI</th><th>Bankroll</th><th>Drawdown</th></tr></thead>
+<tbody id="annual"></tbody></table></div>
+<h2>Continuous historical proxy bankroll</h2>
+<label>Rule <select id="equity-filter"></select></label>
+<canvas id="equity" width="800" height="225" aria-label="Modeled-price proxy bankroll over time"></canvas>
+<h2>Research exports</h2>
+<ul id="exports"></ul>
+<script>
+const byId = id => document.getElementById(id);
+const money = n => new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n);
+const pct = n => n == null ? '—' : (100*n).toFixed(1)+'%';
+const seasonLabel = n => (n-1)+'–'+String(n).slice(-2);
+const label = value => value.replaceAll('_',' ');
+function node(tag,value){const item=document.createElement(tag);item.textContent=value;return item;}
+let annual=[], equity=[];
+function drawAnnual(){
+  const checkpoint=byId('filter').value;
+  const model=byId('model-filter').value, threshold=byId('threshold-filter').value;
+  byId('annual').replaceChildren(...annual.filter(row=>(!checkpoint||row.checkpoint===checkpoint)
+    &&(!model||row.model===model)&&(!threshold||row.threshold===Number(threshold))).map(row=>{
+    const tr=node('tr','');
+    for(const value of [seasonLabel(row.season),label(row.checkpoint),label(row.model),pct(row.threshold),
+      row.trades,pct(row.win_rate),row.brier?.toFixed(3)??'—',pct(row.calibration_error),
+      pct(row.compounded_roi),money(row.final_bankroll),pct(row.max_drawdown)]) tr.append(node('td',value));
+    return tr;
+  }));
+}
+for(const id of ['filter','model-filter','threshold-filter']) byId(id).addEventListener('change',drawAnnual);
+function drawEquity(){
+  const canvas=byId('equity'),ctx=canvas.getContext('2d');
+  const rows=equity.filter(row=>row.rule_id===byId('equity-filter').value);
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  if(!rows.length) return;
+  const times=rows.map(row=>Date.parse(row.date));
+  const min=Math.min(200,...rows.map(row=>row.bankroll)),max=Math.max(201,...rows.map(row=>row.bankroll));
+  const start=Math.min(...times)-86400000,end=Math.max(...times);
+  const x=t=>75+(t-start)/(end-start)*700;
+  const y=n=>200-(n-min)/(max-min)*170;
+  ctx.font='14px system-ui';
+  ctx.fillStyle='#edf2fc';
+  ctx.fillText(money(max),5,30);ctx.fillText(money(min),5,200);
+  ctx.strokeStyle='#8dd7ab';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x(start),y(200));
+  rows.forEach((row,i)=>ctx.lineTo(x(times[i]),y(row.bankroll)));ctx.stroke();
+  ctx.fillText(rows[0].date,75,222);ctx.fillText(rows.at(-1).date,695,222);
+}
+byId('equity-filter').addEventListener('change',drawEquity);
+async function refresh(){
+  try {
+    const response=await fetch('/nba-strategy-lab/api/status',{cache:'no-store'});
+    if(!response.ok) throw Error(response.status);
+    const data=await response.json(), h=data.health;
+    byId('health').replaceChildren(...[h.status,h.scoring,h.market,h.entries,
+      h.heartbeat&&new Date(h.heartbeat).toLocaleString()].filter(Boolean).map(v=>node('p',v)));
+    byId('games').replaceChildren(...(h.games?.length?h.games.map(g=>node('p',g.period
+      ? g.away+' '+g.away_score+' · '+g.home+' '+g.home_score+' · Q'+g.period+' '+g.clock
+      : g.away+' at '+g.home+' · '+new Date(g.tip).toLocaleTimeString()))
+      : [node('p','No games listed.')]));
+    byId('checkpoints').replaceChildren(...(data.checkpoints.length?data.checkpoints.map(r=>{
+      const d=node('details',''), s=r.snapshot;
+      d.append(node('summary',s.away+' at '+s.home+' · '+label(r.checkpoint)+' · home '+pct(s.home_probability)),
+        node('pre',JSON.stringify(s,null,2)));
+      return d;
+    }) : [node('p','No live checkpoints captured yet.')]));
+    byId('accounts').textContent=data.accounts.length
+      ? data.accounts.map(a=>a.id+' · '+money(a.cash/100)+' available').join(' | ')
+      : 'Paper entry is disabled while live execution criteria are unverified.';
+    byId('positions').replaceChildren(...data.positions.map(position=>{
+      const details=node('details','');
+      details.append(node('summary',position.account+' · '+position.game_id+' · '+
+        (position.settled_at?'Settled':'Open')),node('pre',JSON.stringify(position,null,2)));
+      return details;
+    }));
+    if(!annual.length){
+      annual=data.annual;
+      for(const checkpoint of new Set(annual.map(row=>row.checkpoint))){
+        const option=node('option',label(checkpoint));option.value=checkpoint;byId('filter').append(option);
+      }
+      for(const model of new Set(annual.map(row=>row.model))){
+        const option=node('option',label(model));option.value=model;byId('model-filter').append(option);
+      }
+      for(const threshold of new Set(annual.map(row=>row.threshold))){
+        const option=node('option',pct(threshold));option.value=threshold;byId('threshold-filter').append(option);
+      }
+      equity=data.equity;
+      for(const rule of new Set(equity.map(row=>row.rule_id))){
+        const option=node('option',label(rule));option.value=rule;byId('equity-filter').append(option);
+      }
+      drawEquity();
+      byId('exports').replaceChildren(...data.exports.map(report=>{
+        const item=node('li',''),a=node('a',report+'.csv');
+        a.href='/nba-strategy-lab/exports/'+report+'.csv';item.append(a);return item;
+      }));
+    }
+    drawAnnual();
+  } catch {
+    byId('health').textContent='The laptop API is unavailable.';
+  } finally {setTimeout(refresh,15000);}
+}
+refresh();
+</script>
+</html>

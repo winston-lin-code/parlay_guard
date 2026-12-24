@@ -17,6 +17,7 @@ from .game_lines_live import fit_line_models, predict_line
 from .inplay_calibration import apply_calibration, load_calibration
 from .predict_today import (clean_team_history, compute_elo, fetch_current_season,
                             load_history, make_completed_games, normalize_schedule_team)
+from . import us_feed_limit
 
 ESPN_SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"
 MAX_AGE = 35
@@ -26,7 +27,10 @@ SCORING_MARKETS = {"moneyline", "spreads", "totals"}
 
 
 def read_json(method, url, *, max_age=None, **kwargs):
-    response = requests.request(method, url, timeout=(4, 8), **kwargs)
+    if url.startswith(us_feed_limit.GATEWAY + "/"):
+        response = us_feed_limit.paced(lambda: requests.request(method, url, timeout=(4, 8), **kwargs))
+    else:
+        response = requests.request(method, url, timeout=(4, 8), **kwargs)
     response.raise_for_status()
     age = as_num(response.headers.get("Age"))
     if max_age is None and (url == ESPN_SCOREBOARD or url.endswith("/books")):

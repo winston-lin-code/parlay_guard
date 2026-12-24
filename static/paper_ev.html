@@ -34,7 +34,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 <body>
 <main>
 <header>
-<div><nav><a href="/">Dashboard</a><a href="/inplay">Live Scanner</a><a href="/portfolio">Portfolio</a></nav>
+<div><nav><a href="/">Dashboard</a><a href="/inplay">Live Scanner</a><a href="/portfolio">Portfolio</a><a href="/tennis-paper">Live Tennis Paper Trading</a><a href="/win-tracker">Live Win Tracker</a></nav>
 <h1>All-sports positive EV</h1><p class="muted">Paper-only trading · Estimated fills · Historical ROI</p></div>
 <span class="pill">NO REAL ORDERS</span>
 </header>
@@ -244,6 +244,12 @@ function paperStatRow(id,name,stats){
    el('td',pct(stats.max_realized_drawdown)));
  return tr;
 }
+function readStakeBreakdown(value){
+ if(typeof value==='string'){
+   try{value=JSON.parse(value);}catch{return null;}
+ }
+ return value && typeof value==='object' && !Array.isArray(value) ? value : null;
+}
 function renderStrategy(){
  if(!strategyData)return;
  const entry=strategyData.strategies.find(s=>s.id===activeStrategy);
@@ -287,33 +293,38 @@ function renderStrategy(){
    return tr;
  }):[blank('No settled or open trades in this strategy yet.')]));
  const rendered=strategyData.history.map(r=>{
-   const tr=el('tr'),game=el('td'),action=el('td'),stake=el('td',money(r.stake));
-   const b=r.stake_breakdown;
-   if(b){
-     const details=el('details');
-     details.append(el('summary','Sizing'),
-       el('small','Model '+pct(b.model_probability)+' · Screened '+pct(b.screened_probability)
-         +' · Effective price '+money(b.unit_cost),'secondary'),
-       el('small','Equity '+money(b.equity_at_cost)+' · Sizing base '+money(b.bankroll_basis)
-         +' · Full Kelly '+pct(b.kelly_full)+' · Quarter Kelly '+pct(b.kelly_quarter),'secondary'));
-     if(b.mode.includes('kelly'))details.append(el('small','Kelly weight '+pct(b.kelly_weight),'secondary'));
-     details.append(el('small','Before caps '+money(b.before_caps)+' · Global cap '+money(b.global_cap)
-       +(b.profile_cap===null?'':' · Profile cap '+money(b.profile_cap)),'secondary'));
-     for(const [label,value] of Object.entries(b.limits)){
-       details.append(el('small',label+' '+money(value)+(b.binding_limits.includes(label)?' (binding)':''),'secondary'));
-     }
-     stake.append(details);
-   }else{
-     stake.append(el('small','Sizing inputs were not recorded','secondary'));
-   }
+   const tr=el('tr'),game=el('td'),action=el('td'),stakeCell=el('td',money(r.stake));
    game.append(el('strong',r.league),el('small',r.market,'secondary'));
+   const d=readStakeBreakdown(r.stake_breakdown);
+   if(d){
+     const details=el('details');
+     const labels={strategy_proposal:'Strategy proposal',cash:'Available cash',
+       daily_remaining:'Daily budget remaining',open_remaining:'Open exposure room',quote_limit:'Quote-size limit'};
+     details.append(el('summary','Sizing details'));
+     const lines=[
+       'Entry equity '+money(d.equity_at_cost ?? d.equity),
+       'Model '+pct(r.probability)+' → screened '+pct(r.screened_probability),
+       'Effective cost '+Number(d.unit_cost ?? d.effective_cost).toFixed(4)+' per $1 payout',
+       'Full Kelly '+pct(d.kelly_full ?? d.full_kelly)+' · Quarter-Kelly '+pct(d.kelly_quarter ?? d.quarter_kelly),
+       'Shared per-trade cap '+money(d.global_cap ?? d.shared_trade_cap),
+       ...Object.entries(d.limits ?? {}).map(([key,value])=>(labels[key] ?? key)+' '+money(value)+
+         (d.binding_limits?.includes(key)?' (binding)':'')),
+       'Before cent floor $'+Number(d.before_rounding).toFixed(4)
+     ];
+     if(d.mode==='tier_kelly' || d.tier_weight!==undefined)lines.splice(4,0,
+       'Tier weight '+pct(d.kelly_weight ?? d.tier_weight)+' · Tier cap '+money(d.profile_cap ?? d.tier_cap));
+     for(const line of lines)details.append(el('div',line));
+     stakeCell.append(details);
+   }else{
+     stakeCell.append(el('small','Entry-time limits unavailable','secondary'));
+   }
    if(r.status==='open')for(const outcome of ['win','loss','void','half']){
      const b=el('button',outcome,'btn');b.type='button';b.style.marginRight='4px';b.disabled=busy;
      b.addEventListener('click',()=>settleAuto(r,outcome));action.append(b);
    }
    tr.append(el('td',when(r.opened_utc)),game,el('td',r.side),
     el('td',pct(r.screened_probability)),el('td','+'+pct(r.ev)),el('td',r.tier),
-    stake,el('td',r.status),
+    stakeCell,el('td',r.status),
     el('td',r.realized_pnl===null?'Pending':money(r.realized_pnl),r.realized_pnl<0?'negative':'positive'),action);
    return tr;
  });
@@ -321,17 +332,21 @@ function renderStrategy(){
 }
 async function loadStrategy(){
  if(activeStrategy==='manual')return;
+ let status;
  try{
    const r=await fetch('/api/paper-ev/strategies?strategy='+encodeURIComponent(activeStrategy),
      {cache:'no-store',headers:{'X-Requested-With':'ParlayGuard'}});
+   status=r.status;
    const result=await r.json();
    if(!r.ok)throw Error(result.detail||('HTTP '+r.status));
    if(result.selected!==activeStrategy)return;
    strategyData=result;renderStrategy();
  }catch(error){
    strategyData=null;
-   $('strategy-name').textContent='Private strategy history';
-   $('strategy-description').textContent='Use localhost or private Tailscale Serve to view your paper history. '+error.message;
+   $('strategy-name').textContent=status===401||status===403?'Private strategy history':'Strategy history unavailable';
+   $('strategy-description').textContent=status===401||status===403
+     ? 'Use localhost or private Tailscale Serve to view your paper history.'
+     : 'Could not load strategy history. '+error.message;
    $('auto-status').textContent='';
    $('strategy-metrics').replaceChildren();
    $('strategy-comparison').replaceChildren();

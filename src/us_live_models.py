@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from . import tennis_wager
 from .inplay_scan import PROBABILITY_HAIRCUT, utc
-from .pro_live_ev import LIVE_CONFIDENCE_FLOOR, LIVE_EV_FLOOR, best_order_quote, now
+from .pro_live_ev import LIVE_CONFIDENCE_FLOOR, LIVE_EV_FLOOR, best_kelly_quote, best_order_quote, now
 from .us_wager import WagerError, contract_url, public
 
 
@@ -27,11 +27,23 @@ def candidate(event, contract, side, probability, book, stake, reference):
     return payload, quote
 
 
+def kelly_candidate(event, contract, side, probability, book, wallet, reference):
+    if side.get("tradable") is not True:
+        return None
+    priced = best_kelly_quote(contract, side, probability, book, wallet, reference)
+    if priced:
+        try:
+            priced[1]["market_url"] = contract_url(event, contract, side["long"])
+        except WagerError:
+            pass
+    return priced
+
+
 def submit(orders, listing, league, checkpoint, ticket):
     payload, quote = ticket
     return orders.place({
         "event": listing, "league": league.lower(), "official_game_id": listing,
-        "outcome": quote["side"], "strategy": "high_confidence_ev", "checkpoint": checkpoint,
+        "outcome": quote["side"], "strategy": "ev10_kelly", "checkpoint": checkpoint,
         "recorded_at": now().isoformat(), "quote": quote,
     }, payload)
 

@@ -55,7 +55,8 @@ def inputs(period, probability, bid, size=20):
     (5, .73, ".50", "pending_recheck"),
     (3, .60, ".50", "below_probability"),
     (3, .73, ".81", "below_price"),
-    (3, .66, ".40", "below_ev"),
+    (3, .63, ".50", "below_probability"),
+    (3, .73, ".40", "below_ev"),
 ])
 def test_anytime_entry_thresholds_and_depth(monkeypatch, period, probability, bid, status):
     contract, summary, book = inputs(period, probability, bid, size=4)
@@ -65,6 +66,8 @@ def test_anytime_entry_thresholds_and_depth(monkeypatch, period, probability, bi
     row, entry = paper.scan_game(paper.game_state(fixture(period)), [(EVENT, contract)], {})
     assert row["status"] == status
     if status == "pending_recheck":
+        assert entry["espn_probability"] == .73
+        assert entry["probability"] == .6725
         assert entry["quantity"] == 4
         assert entry["cost"] == "2.15"
         assert entry["side"] == "North Carolina"
@@ -126,14 +129,16 @@ def test_scan_persists_once_and_uses_exchange_settlement(monkeypatch, tmp_path):
     assert accepted["performance"]["roi"] is None
     assert len(paper.scan(path)["entries"]) == 1
     monkeypatch.setattr(paper, "now", lambda: NOW + timedelta(minutes=60))
-    def market_result(status):
-        return lambda route: ({"slug": MARKET, "settlement": "0"} if route.endswith("/settlement")
-                              else {"market": {"slug": MARKET, "status": status}})
+    def settlement_api(result):
+        def fetch(route):
+            assert route == f"/v1/markets/{MARKET}/settlement"
+            return result
+        return fetch
 
-    monkeypatch.setattr(paper, "public", market_result("MARKET_STATUS_OPEN"))
+    monkeypatch.setattr(paper, "public", settlement_api({"slug": "wrong-market", "settlement": 0}))
     paper.settle(path)
     assert paper.read_ledger(path)[0]["settlement"] is None
-    monkeypatch.setattr(paper, "public", market_result("MARKET_STATUS_RESOLVED"))
+    monkeypatch.setattr(paper, "public", settlement_api({"slug": MARKET, "settlement": 0}))
     paper.settle(path)
     settled = paper.scan(path)
     assert settled["performance"]["wins"] == 1

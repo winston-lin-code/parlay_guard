@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Live Tennis Paper Trading · Parlay Guard</title>
+<style>
+  :root{color-scheme:dark;font:16px system-ui;background:#101715;color:#ecf4ef}
+  body{max-width:1250px;margin:auto;padding:28px}
+  a{color:#9fe6b8} h1{margin-bottom:12px} h2{margin-top:30px}
+  #health,details{background:#182420;border:1px solid #3a5147;border-radius:8px;padding:14px;margin:8px 0}
+  .scroll{overflow:auto} table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+  td,th{text-align:left;border-bottom:1px solid #3a5147;padding:9px;white-space:nowrap}
+  pre{white-space:pre-wrap;overflow-wrap:anywhere} meter{width:95px}
+  #health p{margin:6px 0}
+  .roi-row{display:grid;grid-template-columns:minmax(155px,220px) minmax(90px,1fr) 70px;gap:10px;align-items:center;margin:6px 0}
+  .roi-track{position:relative;background:#263830;height:10px;border-radius:4px}
+  .roi-track::after{content:'';position:absolute;left:50%;height:100%;border-left:1px solid #eaf7ed}
+  .roi-bar{position:absolute;top:0;height:100%;background:#83d6a1;border-radius:3px}
+  .roi-bar.loss{background:#e69191}
+  canvas{width:100%;max-width:760px;height:240px}
+</style>
+<nav><a href="/paper-ev">Parlay Guard paper tracker</a> · <a href="/win-tracker">Live Win Tracker</a></nav>
+<h1>Live Tennis Paper Trading</h1>
+<section id="health" aria-live="polite">Connecting to the laptop…</section>
+<section aria-labelledby="policy-a">
+<h2 id="policy-a">Policy A · 70% minimum, 5% stake</h2>
+<div id="policy-health" aria-live="polite"></div>
+<details>
+<summary>Historical proxy benchmark · January 2023 through May 3, 2026</summary>
+<p>At 2¢ modeled cost per share, the historical simulation grew $200 to $376.38 for +88.19% ROI across 53 positions, with a 90.57% win rate, 5% maximum observed drawdown, and approximately +0.36% compounded weekly ROI.</p>
+<p>User-supplied benchmark based on modeled historical live prices. Live paper results use observed executable quotes and appear in the account table.</p>
+</details>
+</section>
+<h2>Polymarket US live scores</h2>
+<p>Direct score and quote checks. The paper replay uses API Tennis to verify the first break and calculate serve/return features.</p>
+<p id="poly-state" role="status">Checking Polymarket US…</p>
+<div class="scroll"><table>
+<thead><tr><th>Match</th><th>Score</th><th>Score time (ET)</th><th>Observed ask and size</th><th>Checkpoint check</th></tr></thead>
+<tbody id="poly-scores"></tbody></table></div>
+<h2>First-break replay · market + surface</h2>
+<div id="edge-check" aria-live="polite"></div>
+<div id="replay-summary" aria-live="polite"></div>
+<div class="scroll"><table>
+<thead><tr><th>Stake</th><th>Cost/share</th><th>Decision</th><th>Amount</th><th>Grade</th><th>Payout</th></tr></thead>
+<tbody id="replay-accounts"></tbody></table></div>
+<h2>Heavy favorites · larger paper stakes</h2>
+<p>Six separate $200 accounts test 20%, 30%, and 40% compounded stakes at 1¢ and 2¢ per share. A first-break selection needs at least 85% modeled win probability, an observed ask of at least 80¢, and positive edge after costs. Available liquidity caps the stake.</p>
+<div class="scroll"><table>
+<thead><tr><th>Stake</th><th>Cost/share</th><th>Bankroll</th><th>ROI</th><th>Drawdown</th><th>Latest decision</th><th>Amount</th><th>Grade</th></tr></thead>
+<tbody id="favorite-accounts"></tbody></table></div>
+<h2>Strategy accounts</h2>
+<div class="scroll"><table>
+<thead><tr><th>Strategy</th><th>Bankroll</th><th>Cash</th><th>Reserved</th><th>P&amp;L</th><th>ROI</th><th>Drawdown</th><th>Win–loss</th><th>Win rate</th><th>Weekly ROI</th><th>Losing streak</th></tr></thead>
+<tbody id="accounts"></tbody></table></div>
+<h2>Compounded ROI by strategy</h2>
+<div id="strategy-chart"></div>
+<h2>Bankroll growth</h2>
+<canvas id="bankroll-chart" width="760" height="240" aria-label="Realized bankroll over time"></canvas>
+<p id="bankroll-legend"></p>
+<h2>Open and settled positions</h2>
+<div id="positions"></div>
+<h2>Third-set break opportunities</h2>
+<div id="opportunities"></div>
+<h2>Daily realized P&amp;L (UTC)</h2>
+<div id="daily"></div>
+<h2>Weekly realized P&amp;L (UTC)</h2>
+<div id="weekly"></div>
+<h2>CSV exports</h2>
+<p><a href="/tennis-paper/exports/accounts.csv">Accounts</a> ·
+<a href="/tennis-paper/exports/opportunities.csv">Opportunities</a> ·
+<a href="/tennis-paper/exports/decisions.csv">Decisions</a> ·
+<a href="/tennis-paper/exports/positions.csv">Positions</a></p>
+<script>
+const byId = id => document.getElementById(id);
+const money = cents => new Intl.NumberFormat('en-US', {style:'currency',currency:'USD'}).format(cents / 100);
+const pct = n => n == null ? '—' : (100*n).toFixed(1)+'%';
+const clean = label => (label ?? '—').replaceAll('_', ' ');
+const eastern = at => at ? new Date(at).toLocaleString('en-US', {timeZone:'America/New_York', timeZoneName:'short'}) : '—';
+const cents = price => price == null ? '—' : `${Number((price * 100).toFixed(2))}¢`;
+const elapsed = seconds => seconds == null ? '—' : `${seconds.toFixed(1)} s`;
+function element(tag, value) {
+  const node = document.createElement(tag);
+  node.textContent = value;
+  return node;
+}
+function details(title, value) {
+  const node = element('details', '');
+  node.append(element('summary', title), element('pre', JSON.stringify(value, null, 2)));
+  return node;
+}
+function tableRow(values) {
+  const row = element('tr', '');
+  for (const value of values) row.append(element('td', value));
+  return row;
+}
+async function refreshPoly() {
+  try {
+    const response = await fetch('/tennis-paper/api/polymarket-scores', {cache:'no-store'});
+    if (!response.ok) throw new Error(response.status);
+    const {status, checked_at, matches} = await response.json();
+    const message = status === 'connected'
+      ? (matches.length ? `${matches.length} live ATP-tagged listing${matches.length === 1 ? '' : 's'}` : 'No live ATP-tagged listings')
+      : ({rate_limited:'Polymarket US rate-limited the check. Retrying automatically.',
+          waiting:'Polymarket US check in progress.'}[status] ?? 'Polymarket US score check unavailable.');
+    byId('poly-state').textContent = message + (checked_at ? ` · Checked ${eastern(checked_at)}` : '');
+    byId('poly-scores').replaceChildren(...matches.map(match => {
+      const asks = Object.entries(match.fresh_asks_by_competitor_id ?? {}).map(([id, ask]) =>
+        `${match.participants[id]} ${cents(ask.ask)} × ${Number(ask.quantity).toLocaleString()} shares`);
+      return tableRow([match.title, [match.period, match.score].filter(Boolean).join(' ') || '—', eastern(match.updated_at),
+        [...asks, clean(match.quote_status)].join(' · '), clean(match.method_a_status)]);
+    }));
+  } catch {
+    byId('poly-state').textContent = 'Direct Polymarket US score check unavailable.';
+    byId('poly-scores').replaceChildren();
+  } finally {
+    setTimeout(refreshPoly, 60000);
+  }
+}
+function renderReplay(data) {
+  const latest = data.opportunities.find(row => row.match_id.startsWith('market-replay:'));
+  const snapshot = latest?.snapshot;
+  const decisions = new Map(data.decisions.filter(row => row.match_id === latest?.match_id).map(row => [row.account, row]));
+  const grade = Array.from(decisions.values()).find(decision => decision.replay_graded_at);
+  const quote = snapshot?.quote, prior = snapshot?.prematch_quote;
+  const probability = snapshot?.checkpoint_probability;
+  const checks = snapshot?.checkpoint_price_checks ?? [];
+  const quoteAge = Date.now() - Date.parse(quote?.at);
+  const current = !grade && quoteAge >= 0 && quoteAge <= 15000
+    && Date.parse(quote.at) >= Date.parse(snapshot.checkpoint.at);
+  byId('edge-check').replaceChildren(...(checks.length ? [
+    element('p', `${current ? 'Live first-break price check' : 'Captured first-break price check'} · ${snapshot.selected} · Model ${pct(probability)} · Polymarket US ask ${cents(quote.ask)}`),
+    ...checks.map(check => element('p', `${check.cost}¢ cost · Effective ${cents(check.effective_price)} · Edge ${check.edge > 0 ? '+' : ''}${(check.edge * 100).toFixed(2)} pp · ${check.clears_price_and_probability ? 'Cleared price and probability checks' : 'Skipped by price or probability check'}`))
+  ] : [element('p', 'Waiting for a verified first break, frozen-model inputs, and a fresh Polymarket US ask to check for mispricing.')]));
+  byId('replay-summary').replaceChildren(...(snapshot ? [
+    element('p', `${snapshot.players?.join(' vs. ') ?? latest.match_id} · ${snapshot.tournament ?? 'Tournament unavailable'}`),
+    element('p', `First break observed ${eastern(snapshot.checkpoint?.at)} · Game ${snapshot.checkpoint?.game ?? '—'} · Selected ${snapshot.selected ?? '—'}`),
+    element('p', `Pre-match snapshot ${eastern(prior?.received_at)} · Long ask ${cents(prior?.long?.ask)} · Short ask ${cents(prior?.short?.ask)}`),
+    element('p', `Checkpoint ask ${cents(quote?.ask)} · ${quote?.quantity ?? '—'} shares · Book ${eastern(quote?.at)} · Checked ${eastern(snapshot.quote_checked_at)} · Read delay ${elapsed(snapshot.seconds_from_detection_to_book)}`),
+    element('p', grade ? `Graded ${eastern(grade.replay_graded_at)} · Model probability ${pct(grade.replay_probability)}`
+      : snapshot.feature_gap ?? clean(snapshot.blocked))
+  ] : [element('p', 'Waiting for the first recorded market and surface replay checkpoint.')]));
+  const accounts = data.accounts.filter(account => account.mode === 'market_replay')
+    .sort((a, b) => a.stake - b.stake || a.cost - b.cost);
+  byId('replay-accounts').replaceChildren(...accounts.map(account => {
+    const decision = decisions.get(account.id);
+    return tableRow([`${account.stake}%`, `${account.cost}¢`, decision ? clean(decision.reason) : 'Waiting',
+      decision?.stake ? money(decision.stake) : '—', decision?.result ?? '—',
+      decision?.payout == null ? '—' : money(decision.payout)]);
+  }));
+  const favorites = data.accounts.filter(account => account.mode === 'favorite_replay')
+    .sort((a, b) => a.stake - b.stake || a.cost - b.cost);
+  byId('favorite-accounts').replaceChildren(...favorites.map(account => {
+    const decision = decisions.get(account.id);
+    return tableRow([`${account.stake}%`, `${account.cost}¢`, money(account.bankroll), pct(account.roi),
+      pct(account.drawdown), decision ? clean(decision.reason) : 'Waiting',
+      decision?.stake ? money(decision.stake) : '—', decision?.result ?? '—']);
+  }));
+}
+function drawBankroll(accounts) {
+  const canvas = byId('bankroll-chart'), ctx = canvas.getContext('2d');
+  const colors = ['#91e7a8','#82c8ff','#ffcd7b','#ee9dd5'];
+  const series = accounts.filter(account => account.equity.length);
+  byId('bankroll-legend').textContent = series.length
+    ? series.map(account => account.id).join(' · ') : 'All accounts begin at $200. No settled positions yet.';
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  if (!series.length) return;
+  const all = series.flatMap(account => account.equity);
+  const stamps = all.map(point => Date.parse(point.at));
+  const start = Math.min(...stamps) - 1, end = Math.max(...stamps);
+  const amounts = all.map(point => point.bankroll);
+  const low = Math.min(19500,...amounts), high = Math.max(20500,...amounts);
+  const x = at => 65 + (at-start)/(end-start)*(canvas.width-225);
+  const y = cents => 210 - (cents-low)/(high-low)*180;
+  ctx.font = '12px system-ui';
+  ctx.fillStyle = '#ecf4ef';
+  for (const cents of [low,high]) ctx.fillText(money(cents), 4, y(cents));
+  series.forEach((account,index) => {
+    ctx.strokeStyle = colors[index % colors.length];
+    ctx.beginPath(); ctx.moveTo(x(start), y(20000));
+    for (const point of account.equity) ctx.lineTo(x(Date.parse(point.at)), y(point.bankroll));
+    ctx.stroke();
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.fillText(account.id, canvas.width-150, 22+index*17);
+  });
+}
+async function refresh() {
+  try {
+    const response = await fetch('/tennis-paper/api/status', {cache:'no-store'});
+    if (!response.ok) throw new Error(response.status);
+    const data = await response.json();
+    renderReplay(data);
+    const h = data.health;
+    byId('health').replaceChildren(...[
+      'Monitoring: '+h.status,
+      'Heartbeat: '+(h.heartbeat ? new Date(h.heartbeat).toLocaleString() : 'Waiting'),
+      h.model, h.scoring, h.market, h.settlement,
+      h.book_probe ? 'Market probe: '+h.book_probe_slug+' · ask '+h.book_probe.ask+
+        ' · '+h.book_probe.quantity+' shares' : h.book_status,
+      'Currently monitored matches: '+(h.matches?.length ?? 0),
+      ...(h.matches ?? []).map(match => JSON.stringify(match))
+    ].filter(Boolean).map(value => element('p', value)));
+    const policy = data.policy_a_health;
+    byId('policy-health').replaceChildren(...(policy
+      ? ['Monitoring: '+policy.status, policy.model, policy.scoring, policy.market, policy.book_status,
+         policy.market_model, policy.prematch_status,
+         policy.settlement, policy.pending == null ? null : 'Pending replay: '+policy.pending,
+         policy.checkpoint_feed?.scoring === policy.scoring ? null : policy.checkpoint_feed?.scoring,
+         ...(policy.checkpoint_feed?.matches ?? []).map(match => JSON.stringify(match)),
+         ...(policy.matches ?? []).map(match => JSON.stringify(match))]
+      : ['Waiting for the Policy A monitor.']).filter(Boolean).map(value => element('p', value)));
+    byId('accounts').replaceChildren(...data.accounts.map(account => {
+      const row = element('tr', '');
+      for (const value of [account.id,money(account.bankroll),money(account.cash),money(account.reserved),
+            money(account.profit),pct(account.roi),pct(account.drawdown),account.wins+'–'+account.losses,
+            pct(account.win_rate),pct(account.weekly_roi),
+            account.losing_streak+' / '+account.max_losing_streak]) row.append(element('td', value));
+      const meter = element('meter', '');
+      meter.max = 1;
+      meter.value = account.drawdown;
+      meter.title = 'Maximum drawdown '+pct(account.drawdown);
+      row.cells[6].append(' ', meter);
+      return row;
+    }));
+    drawBankroll(data.accounts);
+    const extent = Math.max(0.01, ...data.accounts.map(account => Math.abs(account.roi)));
+    byId('strategy-chart').replaceChildren(...data.accounts.map(account => {
+      const row = element('div', '');
+      const track = element('div', '');
+      const bar = element('div', '');
+      row.className = 'roi-row';
+      track.className = 'roi-track';
+      track.setAttribute('aria-hidden', 'true');
+      bar.className = account.roi < 0 ? 'roi-bar loss' : 'roi-bar';
+      const width = 50 * Math.abs(account.roi) / extent;
+      bar.style.width = width + '%';
+      bar.style.left = (account.roi < 0 ? 50 - width : 50) + '%';
+      track.append(bar);
+      row.append(element('span', account.id), track, element('span', pct(account.roi)));
+      return row;
+    }));
+    const positions = data.decisions.filter(row => row.stake > 0);
+    byId('positions').replaceChildren(...(positions.length ? positions.map(row =>
+      details(row.account+' · '+row.match_id+' · '+(row.result ?? 'Open')+' · '+money(row.stake), row))
+      : [element('p', 'No paper positions recorded.')]));
+    byId('opportunities').replaceChildren(...(data.opportunities.length ? data.opportunities.map(row =>
+      details(row.match_id+' · '+new Date(row.at).toLocaleString(), {
+        ...row.snapshot, decisions:data.decisions.filter(decision => decision.match_id === row.match_id)
+      })) : [element('p', 'No third-set break opportunities recorded.')]));
+    const daily = data.accounts.filter(account => Object.keys(account.daily_pnl).length);
+    byId('daily').replaceChildren(...(daily.length ? daily.map(account => {
+      let cumulative = 0;
+      return details(account.id, Object.entries(account.daily_pnl).map(([day, pnl]) => {
+        cumulative += pnl;
+        return {day, realized:money(pnl), cumulative:money(cumulative)};
+      }));
+    })
+      : [element('p', 'No realized P&L yet.')]));
+    const weekly = data.accounts.filter(account => Object.keys(account.weekly_pnl).length);
+    byId('weekly').replaceChildren(...(weekly.length ? weekly.map(account =>
+      details(account.id, Object.entries(account.weekly_pnl).map(([week, pnl]) => ({week, realized:money(pnl)}))))
+      : [element('p', 'No realized P&L yet.')]));
+  } catch {
+    byId('health').textContent = 'Laptop paper API unreachable. Displayed account data may be stale.';
+    byId('edge-check').textContent = 'Live price check unavailable.';
+  } finally {
+    setTimeout(refresh, 5000);
+  }
+}
+refresh();
+refreshPoly();
+</script>
+</html>

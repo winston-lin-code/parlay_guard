@@ -21,6 +21,7 @@ from .nfl_inplay_scan import NFL_SCOREBOARD
 from .predict_today import ET
 from .tennis_live import ITF_LEAGUES
 from .us_wager import BOOK_MAX_AGE, CENT, GATEWAY, ONE, SLUG, STANDARD_FEE, WagerError, contract_url, decimal, name, public, team_names
+from .us_feed_limit import USRateLimited
 
 PAPER_STAKE = Decimal("2")
 MIN_PROBABILITY = 0.60
@@ -218,6 +219,8 @@ def live_inventory(league_filter=None, *, start_window=None):
     from .tennis_wager import us_score
 
     listings = {league: {} for league in OTHER_SCOREBOARDS}
+    if start_window is not None and league_filter in LEAGUES:
+        listings.setdefault(league_filter, {})
     live_games = {}
     offset = 0
     while True:
@@ -262,7 +265,7 @@ def live_inventory(league_filter=None, *, start_window=None):
                     continue
                 if start_window is not None:
                     listed = utc(market.get("gameStartTime"))
-                    if listed is None or not earliest <= listed < latest:
+                    if is_live or listed is None or not earliest <= listed < latest:
                         continue
                 listings[league][slug] = market
         if len(events) < 100:
@@ -300,11 +303,14 @@ def paper_quote(book, slug, long, now):
     return None
 
 
-def price_game(game, live_stake=None):
+def price_game(game, live_wallet=None):
     probability = home_probability(game, datetime.now(timezone.utc))
-    if probability is None or not (MIN_PROBABILITY <= probability <= 1 or 0 <= probability <= 1 - MIN_PROBABILITY):
+    if probability is None or not 0 <= probability <= 1:
         return None
-    selected = "home" if probability >= MIN_PROBABILITY else "away"
+    eligible_for_paper = max(probability, 1-probability) >= MIN_PROBABILITY
+    if live_wallet is None and not eligible_for_paper:
+        return None
+    selected = "home" if probability >= .5 else "away"
     p = probability if selected == "home" else 1 - probability
     listing = contract_and_sides(game)
     if listing is None:
@@ -312,14 +318,17 @@ def price_game(game, live_stake=None):
     event, market, sides = listing
     long = sides[selected]
     side = next(side for side in market["marketSides"] if side["long"] is long)
-    if side.get("tradable") is not True:
-        return None
     book = public(f"/v1/markets/{market['slug']}/book", fresh_book=True)["marketData"]
     live = None
-    if live_stake is not None:
-        from .us_live_models import candidate
-        if ticket := candidate(event, market, side, p, book, live_stake, datetime.now(timezone.utc)):
-            live = {"event": event["slug"], "_ticket": ticket, "quote_utc": ticket[1]["quote_utc"]}
+    if live_wallet is not None:
+        from .us_live_models import kelly_candidate
+        for label, model_probability in (("home", probability), ("away", 1-probability)):
+            outcome, = (item for item in market["marketSides"] if item["long"] is sides[label])
+            ticket = kelly_candidate(event, market, outcome, model_probability, book, live_wallet, datetime.now(timezone.utc))
+            if ticket and (live is None or ticket[1]["screened_ev"] > live["_ticket"][1]["screened_ev"]):
+                live = {"event": event["slug"], "_ticket": ticket, "quote_utc": ticket[1]["quote_utc"]}
+    if not eligible_for_paper or side.get("tradable") is not True:
+        return live
     quote = paper_quote(book, market["slug"], long, datetime.now(timezone.utc))
     if quote is None:
         return live
@@ -341,9 +350,9 @@ def screen_halftime(live_orders=None):
     day = started.astimezone(ET).date()
     days = (day - timedelta(days=1), day) if started.astimezone(ET).hour < 6 else (day,)
     warnings = set()
-    live_stake = live_orders.stake_cap() if live_orders is not None else None
-    if live_stake is not None and live_stake < CENT:
-        live_stake = None
+    live_wallet = live_orders.wallet() if live_orders is not None else None
+    if live_wallet is not None and live_wallet.cap < CENT:
+        live_wallet = None
 
     def fetch(league, date):
         try:
@@ -355,7 +364,10 @@ def screen_halftime(live_orders=None):
 
     def price(game):
         try:
-            return price_game(game, live_stake) if live_stake is not None else price_game(game)
+            return price_game(game, live_wallet) if live_wallet is not None else price_game(game)
+        except USRateLimited:
+            warnings.add(f"{game['league']} halftime pricing rate limited by Polymarket US")
+            return None
         except FEED_ERRORS:
             warnings.add(f"{game['league']} halftime pricing partially unavailable")
             return None
@@ -367,6 +379,9 @@ def screen_halftime(live_orders=None):
         games = {key: game for slate in slates for key, game in slate.items()}
         try:
             listings, live_games = inventory.result()
+        except USRateLimited:
+            warnings.add("Polymarket US live event listings rate limited")
+            listings, live_games = {}, None
         except FEED_ERRORS:
             warnings.add("Polymarket US live event listings unavailable")
             listings, live_games = {}, None
