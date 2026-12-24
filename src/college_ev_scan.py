@@ -17,6 +17,17 @@ MAX_MODEL_AGE = timedelta(days=14)
 MAX_CATALOG_AGE = timedelta(minutes=3)
 
 
+# Game-weighted log-loss fit on 42 distinct settled CBB pregame spreads
+# (31 games, Dec 3–6 2026). A zero intercept preserves opposing-side symmetry.
+MBB_SPREAD_LOG_ODDS_SLOPE = 0.28
+
+
+def calibrate_mbb_spread(probability):
+    win = probability ** MBB_SPREAD_LOG_ODDS_SLOPE
+    lose = (1 - probability) ** MBB_SPREAD_LOG_ODDS_SLOPE
+    return win / (win + lose)
+
+
 def match_fixture(fixture, schedule):
     """A full-game moneyline identifies both teams before any alt line is priced."""
     start = utc(fixture["start_utc"])
@@ -74,6 +85,8 @@ def candidates_for_fixture(fixture, game, model):
             continue
         sides = market_probabilities(market, {"home": home["id"], "away": away["id"]}, projection,
                                      resolve_team=resolve)
+        if sides is not None and not pro and game["sport"] == "mbb" and kind == "spreads":
+            sides = [(token, label, calibrate_mbb_spread(p)) for token, label, p in sides]
         if sides is not None and kind == "moneyline" and pro == "nfl":
             # A tied NFL moneyline pays $0.50 per share under these contract rules.
             tie = model["tie_rate"]
