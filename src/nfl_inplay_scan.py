@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import requests
 
+from .adaptive_lab import capture
 from .college_ev_scan import MAX_CATALOG_AGE, match_fixture
 from .college_sources import ET, parse_espn
 from .inplay_scan import MAX_AGE, _books, array, as_num, fee_schedule, market_probabilities, priced_side, read_json, utc
@@ -120,6 +121,9 @@ def scan_live(sports, sport, artifact, get_scoreboard, parse_clock, market_candi
                         period_text=verified["period_text"], clock_text=verified["clock_text"],
                         priced_sides=0, modeled_markets=len(picks), live_model=True)
             for market, sides, fees in picks:
+                if sport == "mbb":
+                    result.setdefault("adaptive", []).extend(capture(game, market, sides, fees, books, now,
+                            "live", "CBB", view["title"], view["event"], view["score_text"]))
                 for token, label, probability in sides:
                     priced = priced_side(books.get(token, {}), probability, fees, now)
                     if not priced:

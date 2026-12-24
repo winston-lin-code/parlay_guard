@@ -7,6 +7,7 @@ import re
 
 import requests
 
+from .adaptive_lab import capture
 from . import pro_score_calibration
 from .pro_ev_scan import fetch_pro_scoreboard, resolve_pro_team
 from .college_score_calibration import load_score_artifact, predict_game
@@ -168,6 +169,9 @@ def scan_college(sports):
     for state, game, market, sides, fees in to_price:
         if utc(game["start_utc"]) <= observed_now + timedelta(minutes=5):
             continue
+        if state.get("college") == "mbb":
+            result.setdefault("adaptive", []).extend(capture(game, market, sides, fees, books, observed_now,
+                    "pregame", "CBB", state["title"], state["event"]))
         for token, label, probability in sides:
             priced = priced_side(books.get(token, {}), probability, fees, observed_now)
             if priced is None:
