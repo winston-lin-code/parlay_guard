@@ -10,6 +10,7 @@ from statistics import NormalDist
 import pandas as pd
 import requests
 
+from .adaptive_lab import capture
 from .auto_live import CLOB, ET, GAMMA, NICKNAMES, array, as_num, match_team, utc
 from .common import DATA
 from .elo import INITIAL_ELO
@@ -363,6 +364,7 @@ def scan_opportunities():
         confirmations = pool.map(lambda d: fetch(f"ESPN verification {d}", scoreboard, d, []), live_days)
         latest = parse_games([event for events in confirmations for event in events], datetime.now(timezone.utc))
     now = datetime.now(timezone.utc)
+    lab = []
     opportunities = []
     for original, market, sides, fees in candidates:
         game = original
@@ -378,6 +380,9 @@ def scan_opportunities():
         if (now - started).total_seconds() > MAX_AGE:
             warnings.append("Scan exceeded the quote and game-state freshness window")
             break
+        lab.extend(capture(game, market, sides, fees, books, now,
+                           "live" if game["phase"] == "in" else "pregame", "NBA",
+                           scan_games[game["slug"]]["title"], game["slug"], scan_games[game["slug"]]["score_text"]))
         for token, label, probability in sides:
             priced = priced_side(books.get(token, {}), probability, fees, now)
             if priced is None:
@@ -398,7 +403,7 @@ def scan_opportunities():
     calibration_summary = {key: calibration[key] for key in (
         "version", "calibration_season", "holdout_season", "holdout_games", "market_lines", "holdout",
     )} if calibration else None
-    return {"updated_utc": now.isoformat(), "coverage": coverage, "calibration": calibration_summary,
+    return {"updated_utc": now.isoformat(), "adaptive": lab, "coverage": coverage, "calibration": calibration_summary,
             "games": list(scan_games.values()),
             "opportunities": sorted(opportunities, key=lambda row: -row["screened_ev"]),
             "warnings": sorted(set(warnings))}

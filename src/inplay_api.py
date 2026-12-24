@@ -13,6 +13,8 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
+from . import adaptive_lab
+from .adaptive_api import router as lab_router
 from .inplay_scan import MAX_AGE, SCORING_MARKETS, scan_catalog, scan_opportunities, utc
 
 from .sports_inventory import scan_sports_events
@@ -28,6 +30,7 @@ from . import cs2_live_ev, pro_live_ev, wcbb_anytime, womens_pregame, paper_ev, 
 from .pro_halftime_orders import LIVE_STAKE
 
 router = APIRouter()
+router.include_router(lab_router)
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / "static" / "inplay.html"
 
@@ -112,7 +115,7 @@ class ScanState:
 
     def start(self):
         self.stop.clear()
-        tasks = ((self.live_loop,), (self.catalog_loop,), (self.sports_loop,), (self.college_loop,),
+        tasks = ((self.adaptive_settlement_loop,), (self.live_loop,), (self.catalog_loop,), (self.sports_loop,), (self.college_loop,),
                  (self.board_loop,), (self.score_loop,), (self.halftime_loop,), (self.pro_halftime_loop,),
                  (self.wcbb_loop,), (self.wcbb_settlement_loop,), (self.cs2_loop,),
                  (self.league_live_loop, "nfl", scan_nfl),
@@ -134,6 +137,14 @@ class ScanState:
         for worker in self.workers:
             worker.join(timeout=1)
         self.workers.clear()
+
+    def adaptive_settlement_loop(self):
+        while not self.stop.is_set():
+            try:
+                adaptive_lab.settle_finals()
+            except (OSError, sqlite3.Error, ValueError, KeyError) as exc:
+                print(f"Adaptive paper settlement unavailable: {type(exc).__name__}", flush=True)
+            self.stop.wait(paper_auto_settlement.POLL_SECONDS)
 
     def auto_paper_loop(self):
         """Capture fresh, qualifying modeled prices to simulated independent wallets."""
@@ -167,6 +178,7 @@ class ScanState:
             except Exception as exc:
                 snapshot = {"updated_utc": None, "coverage": {}, "opportunities": [],
                             "warnings": [f"Live scan unavailable: {type(exc).__name__}"]}
+            adaptive_lab.record_snapshot(snapshot)
             with self.lock:
                 self.snapshot = snapshot
             self.stop.wait(max(4, 20 - (time.monotonic() - start)))
@@ -180,6 +192,7 @@ class ScanState:
             except Exception as exc:
                 value = {"updated_utc": None, "leagues": list(HALFTIME_LEAGUES), "picks": [],
                          "warnings": [f"Halftime screen unavailable: {type(exc).__name__}"]}
+            adaptive_lab.record_snapshot(value)
             with self.lock:
                 self.halftime = value
             self.stop.wait(max(4, 12 - (time.monotonic() - started)))
@@ -449,6 +462,7 @@ class ScanState:
             except Exception as exc:
                 snapshot = {"updated_utc": None, "games": [], "opportunities": [],
                             "warnings": [f"{league.upper()} live scan unavailable: {type(exc).__name__}"]}
+            adaptive_lab.record_snapshot(snapshot)
             with self.lock:
                 self.live_sports[league] = snapshot
             self.stop.wait(max(4, 15 - (time.monotonic() - started)))
@@ -463,6 +477,7 @@ class ScanState:
             except Exception as exc:
                 snapshot = {"updated_utc": None, "games": [], "opportunities": [],
                             "warnings": [f"Pregame scan unavailable: {type(exc).__name__}"]}
+            adaptive_lab.record_snapshot(snapshot)
             with self.lock:
                 self.college = snapshot
             self.stop.wait(max(4, 20 - (time.monotonic() - started)))

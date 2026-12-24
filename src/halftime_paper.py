@@ -319,6 +319,32 @@ def price_game(game, live_wallet=None):
     long = sides[selected]
     side = next(side for side in market["marketSides"] if side["long"] is long)
     book = public(f"/v1/markets/{market['slug']}/book", fresh_book=True)["marketData"]
+    if game["league"] in ("NBA","CBB"):
+        # Public book and modeled probabilities only. Tickets never enter the lab.
+        stamp = datetime.now(timezone.utc)
+        pair = {}
+        for key, is_long in sides.items():
+            label = game["teams"][key]["shortDisplayName"]
+            tradable = any(s.get("long") is is_long and s.get("tradable") is True
+                           for s in market["marketSides"])
+            observed = paper_quote(book, market["slug"], is_long, stamp) if tradable else None
+            q = (dict(ask=observed["ask"],price=observed["cost"],depth=float(PAPER_STAKE),
+                      minimum=.01,quote_utc=observed["quote_utc"],max_age=BOOK_MAX_AGE)
+                 if observed else None)
+            pair[key] = dict(side=label,bound=("margin",key,0.),token=market["slug"]+":"+key,
+                             probability=probability if key=="home" else 1-probability,quote=q)
+        lab_rows = []
+        for key,item in pair.items():
+            q = item["quote"]
+            if not q: continue
+            screened = max(0,item["probability"]-PROBABILITY_HAIRCUT)
+            lab_rows.append(dict(**item,game_id=f"{game['league']}:{game['id']}",
+                market_id=market["slug"],event=event["slug"],sport="Basketball",league=game["league"],
+                title=f"{pair['away']['side']} @ {pair['home']['side']}",phase="live",score=game["scores"],
+                market="Full-game moneyline",market_type="moneyline",detected=stamp.isoformat(),
+                screened_probability=screened,price=q["price"],ev=screened/q["price"]-1,
+                opposite=pair["away" if key=="home" else "home"]))
+        game["_lab_rows"] = lab_rows
     live = None
     if live_wallet is not None:
         from .us_live_models import kelly_candidate
@@ -389,7 +415,7 @@ def screen_halftime(live_orders=None):
             game["listed_moneylines"] = listings.get(game["league"], [])
         picks = dict(zip(games, pool.map(price, games.values())))
         needed = {(games[key]["league"], games[key]["tip"].astimezone(ET).date())
-                  for key, pick in picks.items() if pick}
+                  for key, pick in picks.items() if pick or games[key].get("_lab_rows")}
         verified = {key: game for slate in pool.map(lambda key: fetch(*key), sorted(needed))
                     for key, game in slate.items()}
     now = datetime.now(timezone.utc)
@@ -399,6 +425,11 @@ def screen_halftime(live_orders=None):
             and (games[key]["remaining"] is None
                  or -2 <= games[key]["remaining"] - verified[key]["remaining"] <= 15)
             and -5 <= (now - utc(pick["quote_utc"])).total_seconds() <= BOOK_MAX_AGE]
+    adaptive = [r for key,game in games.items() if key in verified
+                and game["scores"] == verified[key]["scores"]
+                and game["checkpoint"] == verified[key]["checkpoint"]
+                and (game["remaining"] is None or -2 <= game["remaining"]-verified[key]["remaining"] <= 15)
+                for r in game.get("_lab_rows", [])]
     live_results = [{"league": league, "checked": sum(game["league"] == league for game in games.values()),
                      "qualifying": 0, "submitted": 0} for league in LEAGUES]
     if live_orders is not None:
@@ -414,7 +445,7 @@ def screen_halftime(live_orders=None):
                 if result["status"] in ("live_order_recorded", "live_order_unknown"):
                     status["submitted"] += 1
     rows = [row for row in rows if "screened_ev" in row]
-    return {"updated_utc": now.isoformat(), "games_at_halftime": len(games), "leagues": list(LEAGUES), "live_games": live_games,
+    return {"adaptive":adaptive,"updated_utc": now.isoformat(), "games_at_halftime": len(games), "leagues": list(LEAGUES), "live_games": live_games,
             "live_results": live_results if live_orders is not None else [],
             "picks": sorted(rows, key=lambda pick: (-pick["screened_ev"], -pick["probability"], pick["event"])),
             "warnings": sorted(warnings)}

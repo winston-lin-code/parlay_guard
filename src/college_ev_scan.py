@@ -7,6 +7,7 @@ import re
 
 import requests
 
+from .adaptive_lab import capture
 from . import pro_score_calibration
 from .pro_ev_scan import fetch_pro_scoreboard, resolve_pro_team
 from .college_score_calibration import load_score_artifact, predict_game
@@ -15,6 +16,17 @@ from .inplay_scan import MAX_AGE, _books, array, fee_schedule, market_probabilit
 
 MAX_MODEL_AGE = timedelta(days=14)
 MAX_CATALOG_AGE = timedelta(minutes=3)
+
+
+# Game-weighted log-loss fit on 42 distinct settled CBB pregame spreads
+# (31 games, Dec 3–6 2026). A zero intercept preserves opposing-side symmetry.
+MBB_SPREAD_LOG_ODDS_SLOPE = 0.28
+
+
+def calibrate_mbb_spread(probability):
+    win = probability ** MBB_SPREAD_LOG_ODDS_SLOPE
+    lose = (1 - probability) ** MBB_SPREAD_LOG_ODDS_SLOPE
+    return win / (win + lose)
 
 
 def match_fixture(fixture, schedule):
@@ -74,6 +86,8 @@ def candidates_for_fixture(fixture, game, model):
             continue
         sides = market_probabilities(market, {"home": home["id"], "away": away["id"]}, projection,
                                      resolve_team=resolve)
+        if sides is not None and not pro and game["sport"] == "mbb" and kind == "spreads":
+            sides = [(token, label, calibrate_mbb_spread(p)) for token, label, p in sides]
         if sides is not None and kind == "moneyline" and pro == "nfl":
             # A tied NFL moneyline pays $0.50 per share under these contract rules.
             tie = model["tie_rate"]
@@ -155,6 +169,9 @@ def scan_college(sports):
     for state, game, market, sides, fees in to_price:
         if utc(game["start_utc"]) <= observed_now + timedelta(minutes=5):
             continue
+        if state.get("college") == "mbb":
+            result.setdefault("adaptive", []).extend(capture(game, market, sides, fees, books, observed_now,
+                    "pregame", "CBB", state["title"], state["event"]))
         for token, label, probability in sides:
             priced = priced_side(books.get(token, {}), probability, fees, observed_now)
             if priced is None:
