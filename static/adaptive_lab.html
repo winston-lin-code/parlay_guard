@@ -1,0 +1,640 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Adaptive Strategy Lab · Parlay Guard</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font: 16px/1.5 system-ui;
+        color: #e6eff1;
+        background: #101a20;
+      }
+      body {
+        max-width: 1250px;
+        margin: auto;
+        padding: 28px 4vw;
+      }
+      a {
+        color: #a4edd7;
+      }
+      header,
+      nav,
+      .tools,
+      .cards {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px;
+      }
+      header {
+        justify-content: space-between;
+      }
+      h1 {
+        font-size: clamp(28px, 4vw, 50px);
+        letter-spacing: -0.045em;
+        margin: 0.4em 0;
+      }
+      h2 {
+        font-size: 22px;
+      }
+      nav {
+        gap: 5px;
+        padding: 14px 0;
+        border-block: 1px solid #354851;
+      }
+      button,
+      select,
+      input,
+      textarea {
+        font: inherit;
+        background: #1c3038;
+        color: inherit;
+        border: 1px solid #47606a;
+        border-radius: 6px;
+        padding: 7px 10px;
+      }
+      button {
+        cursor: pointer;
+      }
+      button[aria-current="true"] {
+        background: #a5e8d2;
+        color: #132722;
+      }
+      main {
+        padding-top: 12px;
+      }
+      .cards > div {
+        min-width: 130px;
+        background: #1b2a32;
+        padding: 14px;
+        border-radius: 8px;
+      }
+      .cards strong {
+        display: block;
+        font-size: 25px;
+      }
+      small,
+      label,
+      p {
+        color: #bad0d4;
+      }
+      label {
+        display: grid;
+        gap: 4px;
+        margin: 8px 0;
+      }
+      textarea {
+        width: min(92%, 800px);
+        min-height: 170px;
+        font: 14px monospace;
+      }
+      table {
+        border-collapse: collapse;
+        font-size: 14px;
+        width: 100%;
+      }
+      th,
+      td {
+        text-align: left;
+        border-bottom: 1px solid #32444e;
+        padding: 8px;
+        white-space: nowrap;
+      }
+      .scroll {
+        overflow: auto;
+        max-height: 60vh;
+      }
+      input[type="number"] {
+        width: 90px;
+      }
+      #notice {
+        color: #ffdb9f;
+      }
+      svg {
+        width: 100%;
+        height: 135px;
+        background: #192932;
+      }
+      code {
+        color: #c9f1e8;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <a href="/paper-ev">Parlay Guard / Paper accounts</a>
+        <h1>Adaptive Strategy Lab</h1>
+      </div>
+      <button id="refresh">Refresh</button>
+    </header>
+    <nav aria-label="Lab sections"></nav>
+    <p id="notice" role="status"></p>
+    <main></main>
+    <script>
+      const tabs = [
+        "Overview",
+        "Strategy Settings",
+        "Open Positions",
+        "Wager History",
+        "Backtesting",
+        "Risk Analysis",
+        "Strategy Comparison",
+        "Opportunity Logs",
+      ];
+      let tab = tabs[0],
+        state,
+        report,
+        upload = "",
+        before = null,
+        key = "",
+        logs = [];
+      const main = document.querySelector("main"),
+        notice = document.querySelector("#notice");
+      function el(tag, text, parent = main) {
+        const n = document.createElement(tag);
+        if (text != null) n.textContent = text;
+        parent.append(n);
+        return n;
+      }
+      function button(text, fn, parent = main) {
+        const b = el("button", text, parent);
+        b.onclick = () =>
+          Promise.resolve(fn()).catch(
+            (error) => (notice.textContent = error.message),
+          );
+        return b;
+      }
+      async function api(path = "", body) {
+        const res = await fetch("/api/adaptive" + path, {
+          method: body ? "POST" : "GET",
+          headers: { "x-paper-key": key, "Content-Type": "application/json" },
+          body: body ? JSON.stringify(body) : undefined,
+          cache: "no-store",
+        });
+        if (!res.ok)
+          throw Error(
+            "Request failed (" +
+              res.status +
+              ") " +
+              (await res.text()).slice(0, 200),
+          );
+        return res;
+      }
+      function fmt(v) {
+        return v == null
+          ? "—"
+          : typeof v === "number"
+            ? Intl.NumberFormat(undefined, { maximumFractionDigits: 4 }).format(
+                v,
+              )
+            : typeof v === "object"
+              ? JSON.stringify(v)
+              : String(v);
+      }
+      function table(rows) {
+        if (!rows.length) {
+          el("p", "No records in this sample.");
+          return;
+        }
+        const wrap = el("div");
+        wrap.className = "scroll";
+        const t = el("table", null, wrap),
+          head = el("tr", null, el("thead", null, t)),
+          fields = Object.keys(rows[0]);
+        for (const k of fields) el("th", k.replaceAll("_", " "), head);
+        const body = el("tbody", null, t);
+        for (const row of rows) {
+          const tr = el("tr", null, body);
+          for (const k of fields) el("td", fmt(row[k]), tr);
+        }
+      }
+      function cards(values) {
+        const group = el("div");
+        group.className = "cards";
+        for (const [k, v] of Object.entries(values)) {
+          const box = el("div", null, group);
+          el("small", k, box);
+          el("strong", v, box);
+        }
+      }
+      function field(title, value, type = "text", parent = main) {
+        const l = el("label", title, parent),
+          i = el("input", null, l);
+        i.type = type;
+        i.value = value;
+        return i;
+      }
+      function select(title, choices) {
+        const l = el("label", title),
+          s = el("select", null, l);
+        for (const v of choices) el("option", v, s);
+        return s;
+      }
+      async function download(kind) {
+        const res = await api("/export/" + kind),
+          url = URL.createObjectURL(await res.blob()),
+          a = el("a");
+        a.href = url;
+        a.download = "adaptive_" + kind + ".csv";
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      function curve(history) {
+        const pts = [state.settings.start, ...history.map((r) => r[1])],
+          hi = pts.reduce((a, b) => Math.max(a, b)),
+          lo = pts.reduce((a, b) => Math.min(a, b));
+        const svg = document.createElementNS(
+          "http://www.w3.org/2000/svg",
+          "svg",
+        );
+        svg.setAttribute("viewBox", "0 0 800 130");
+        svg.setAttribute(
+          "aria-label",
+          "Realized bankroll by settlement, " +
+            fmt(lo) +
+            " to " +
+            fmt(hi) +
+            " dollars",
+        );
+        const line = document.createElementNS(svg.namespaceURI, "polyline");
+        line.setAttribute(
+          "points",
+          pts
+            .map((v, i) =>
+              [
+                3 + (794 * i) / Math.max(1, pts.length - 1),
+                120 - (110 * (v - lo)) / (hi - lo || 1),
+              ].join(","),
+            )
+            .join(" "),
+        );
+        line.setAttribute("stroke", "#a5e8d2");
+        line.setAttribute("fill", "none");
+        line.setAttribute("stroke-width", "3");
+        svg.append(line);
+        main.append(svg);
+      }
+      const pct = (v) => (v == null ? "—" : fmt(v * 100) + "%");
+      async function render() {
+        main.replaceChildren();
+        notice.textContent = "";
+        for (const b of document.querySelectorAll("nav button"))
+          b.setAttribute("aria-current", b.textContent === tab);
+        el("h2", tab);
+        const m = state.metrics,
+          c = state.settings;
+        if (tab === tabs[0]) {
+          cards({
+            "Paper bankroll": "$" + fmt(m.bankroll),
+            "Available cash": "$" + fmt(m.cash),
+            "Realized profit": "$" + fmt(m.profit),
+            "Settled ROI": pct(m.roi),
+            "Win rate": pct(m.win_rate),
+            "Settled wagers": m.settled,
+            Drawdown: pct(m.current_drawdown),
+          });
+          el("h3", "Bankroll at settlement");
+          if (m.history.length) curve(m.history);
+          else el("p", "Awaiting the first settlement.");
+          el("h3", "Sport and market results");
+          table(
+            Object.entries(m.breakdown).map(([group, r]) => ({
+              group,
+              ...r,
+              ROI: pct(r.profit / r.stake),
+            })),
+          );
+          el("h3", "Rejected opportunities");
+          table(
+            Object.entries(state.rejected).map(([reason, count]) => ({
+              reason,
+              count,
+            })),
+          );
+        }
+        if (tab === tabs[1]) {
+          el(
+            "p",
+            "Settings version " +
+              state.version +
+              ". Fractions use 0.05 for 5%. A null cap disables that limit.",
+          );
+          const form = el("div");
+          form.className = "tools";
+          const inputs = {};
+          for (const k of [
+            "start",
+            "stake",
+            "game_cap",
+            "daily_cap",
+            "min_ev",
+            "pause_drawdown",
+            "pause_losses",
+          ])
+            inputs[k] = field(k, c[k] ?? "", "number", form);
+          for (const k of ["one_game", "prevent_conflicts", "paused"]) {
+            inputs[k] = field(k, "", "checkbox", form);
+            inputs[k].checked = c[k];
+          }
+          el(
+            "p",
+            "Rules are checked from top to bottom. The first match wins. Match sport, league (NBA or CBB), phase (pregame or live), market_type (moneyline, spreads, totals), side, or inclusive probability, price and ev ranges. Use enable, exclude or reverse. Unmatched selections are enabled.",
+          );
+          el(
+            "code",
+            '{"league":"CBB","phase":"pregame","side":"under","probability":[0.65,0.80],"action":"reverse"}',
+          );
+          const l = el("label", "Ordered rules (JSON)"),
+            rules = el("textarea", null, l);
+          rules.value = JSON.stringify(c.rules, null, 2);
+          const builder = el("details"),
+            summary = el("summary", "Add a selection rule", builder);
+          const controls = el("div", null, builder);
+          controls.className = "tools";
+          const selectors = {};
+          for (const [name, choices] of Object.entries({
+            league: ["NBA", "CBB"],
+            phase: ["pregame", "live"],
+            market_type: ["moneyline", "spreads", "totals"],
+            side: ["over", "under", "home", "away"],
+          })) {
+            const label = el("label", name, controls),
+              menu = el("select", null, label);
+            for (const choice of ["any", ...choices])
+              el("option", choice, menu);
+            selectors[name] = menu;
+          }
+          const bounds = {};
+          for (const name of ["probability", "price", "ev"])
+            bounds[name] = [
+              field(name + " minimum", "", "number", controls),
+              field(name + " maximum", "", "number", controls),
+            ];
+          const act = el("select", null, controls);
+          act.setAttribute("aria-label", "Rule action");
+          for (const a of ["enable", "exclude", "reverse"])
+            el("option", a, act);
+          button(
+            "Insert as first rule",
+            () => {
+              const r = { action: act.value };
+              for (const [name, node] of Object.entries(selectors))
+                if (node.value !== "any") r[name] = node.value;
+              for (const [name, [lo, hi]] of Object.entries(bounds))
+                if (lo.value || hi.value) {
+                  if (lo.value === "" || hi.value === "")
+                    throw Error("Enter both bounds for " + name);
+                  r[name] = [Number(lo.value), Number(hi.value)];
+                }
+              rules.value = JSON.stringify(
+                [r, ...JSON.parse(rules.value)],
+                null,
+                2,
+              );
+            },
+            builder,
+          );
+          button("Save settings", async () => {
+            const updated = { ...c, rules: JSON.parse(rules.value) };
+            for (const [k, i] of Object.entries(inputs))
+              updated[k] =
+                i.type === "checkbox"
+                  ? i.checked
+                  : i.value === ""
+                    ? null
+                    : Number(i.value);
+            await api("/settings", {
+              ...updated,
+              expected_version: state.version,
+            });
+            await load();
+            notice.textContent = "Saved configuration version " + state.version;
+          });
+          button("Export configuration versions", () => download("settings"));
+        }
+        if ([tabs[2], tabs[3]].includes(tab)) {
+          button("Export positions", () => download("positions"));
+          table(
+            state.positions
+              .filter((p) => tab === tabs[3] || !p.grade)
+              .slice()
+              .reverse(),
+          );
+        }
+        if (tab === tabs[2] && state.positions.some((p) => !p.grade)) {
+          const which = select(
+            "Market with an officially confirmed void",
+            state.positions
+              .filter((p) => !p.grade)
+              .map((p) => p.id + " · " + p.title + " · " + p.market),
+          );
+          const src = field("Official void evidence URL", "", "url");
+          button("Record confirmed market void", async () => {
+            const p = state.positions.find(
+              (p) => p.id === parseInt(which.value),
+            );
+            await api("/void", {
+              game_id: p.game_id,
+              market_id: p.market_id,
+              evidence: src.value,
+            });
+            await load();
+          });
+        }
+        if ([tabs[4], tabs[6]].includes(tab)) {
+          el(
+            "p",
+            "Import a wager CSV or lab opportunity export. Legacy exports omit rejected opportunities, available depth and opposite quotes. Missing reversed prices are counted as rejections.",
+          );
+          const f = field("CSV file", "", "file");
+          f.accept = ".csv";
+          f.onchange = async () => {
+            upload = await f.files[0].text();
+          };
+          const split = select("Evaluation sample", [
+            "holdout",
+            "training",
+            "all",
+          ]);
+          const extra = field("Additional fee per share ($)", 0, "number"),
+            slip = field("Slippage per share ($)", 0, "number"),
+            exclude = field("Largest winning games to exclude", 1, "number");
+          el(
+            "p",
+            "Replay settings apply to this run only. The comparison grid varies Under reversal, stake and game cap.",
+          );
+          const cfg = el("textarea");
+          cfg.setAttribute("aria-label", "Replay settings");
+          cfg.value = JSON.stringify(c, null, 2);
+          button("Run chronological replay", async () => {
+            if (!upload) throw Error("Choose a CSV file");
+            notice.textContent = "Running replay…";
+            report = await (
+              await api("/replay", {
+                csv: upload,
+                options: {
+                  settings: JSON.parse(cfg.value),
+                  split: split.value,
+                  compare: tab === tabs[6],
+                  fee: +extra.value,
+                  slippage: +slip.value,
+                  exclude_winners: +exclude.value,
+                },
+              })
+            ).json();
+            await render();
+          });
+          if (report) {
+            cards({
+              Sample: report.sample,
+              Settled: report.metrics.settled,
+              Profit: fmt(report.metrics.profit),
+              ROI: pct(report.metrics.roi),
+              "Profit excluding winners": fmt(report.profit_excluding_winners),
+            });
+            el(
+              "p",
+              "Sample " +
+                report.split +
+                " · Holdout starts " +
+                fmt(report.holdout_start) +
+                " · Import gaps " +
+                fmt(report.duplicates_and_gaps) +
+                " · Rejections " +
+                fmt(report.rejected),
+            );
+            if (report.comparisons.length) {
+              button("Export comparisons", () => {
+                const fields = Object.keys(report.comparisons[0]),
+                  rows = [
+                    fields,
+                    ...report.comparisons.map((r) => fields.map((k) => r[k])),
+                  ];
+                const csv = rows
+                  .map((row) =>
+                    row
+                      .map(
+                        (v) =>
+                          '"' + String(v ?? "").replaceAll('"', '""') + '"',
+                      )
+                      .join(","),
+                  )
+                  .join("\r\n");
+                const a = el("a"),
+                  url = URL.createObjectURL(
+                    new Blob([csv], { type: "text/csv" }),
+                  );
+                a.href = url;
+                a.download = "adaptive_comparisons.csv";
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+              });
+              table(report.comparisons);
+            }
+          }
+        }
+        if (tab === tabs[5]) {
+          cards({
+            "Current drawdown": pct(m.current_drawdown),
+            "Maximum drawdown": pct(m.max_drawdown),
+            "Recovery required": pct(m.recovery),
+            "Peak open exposure": fmt(m.peak_open),
+            "Losing wager streak": m.losing_wagers,
+            "Losing game streak": m.losing_games,
+            "Worst game": fmt(m.worst_game),
+            "Worst UTC day": fmt(m.worst_day),
+          });
+          el("h3", "Consecutive full-stake losses");
+          table(
+            Object.entries(m.stress).map(([losses, remaining]) => ({
+              losses,
+              remaining,
+            })),
+          );
+          el("h3", "Monte Carlo drawdowns");
+          el(
+            "p",
+            "Historical realized returns resampled by wager, game or settlement day. Frequencies are conditional on the observed sample. The interval spans the middle 95% of simulated maximum drawdowns.",
+          );
+          const risk = await (await api("/risk")).json();
+          if (tab === tabs[5])
+            table(
+              Object.entries(risk).map(([unit, r]) => ({
+                unit,
+                blocks: r.blocks,
+                trials: r.trials,
+                ...Object.fromEntries(
+                  [0.25, 0.5, 0.75, 0.9].map((x) => [
+                    "P(drawdown ≥ " + x * 100 + "%)",
+                    pct(r.drawdown_probability?.[x]),
+                  ]),
+                ),
+                simulation_interval: r.drawdown_95pct_interval,
+              })),
+            );
+        }
+        if (tab === tabs[7]) {
+          button("Export all opportunities", () => download("observations"));
+          const rs = await (
+            await api("/logs" + (before ? "?before=" + before : ""))
+          ).json();
+          if (tab !== tabs[7]) return;
+          table(
+            rs.map((r) => ({
+              id: r.id,
+              game: r.game_id,
+              market: r.market_id,
+              detected: r.detected,
+              version: r.version,
+              ...JSON.parse(r.decision),
+              original: JSON.parse(r.data),
+              original_grade: r.grade,
+            })),
+          );
+          if (rs.length === 100)
+            button("Older observations", () => {
+              before = rs.at(-1).id;
+              return render();
+            });
+          if (before)
+            button("Newest observations", () => {
+              before = null;
+              return render();
+            });
+        }
+      }
+      async function load() {
+        try {
+          state = await (await api()).json();
+          await render();
+        } catch (e) {
+          notice.textContent = e.message;
+          if (!state) {
+            main.replaceChildren();
+            const i = field("Paper access key", "", "password");
+            button("Open lab", () => {
+              key = i.value;
+              return load();
+            });
+          }
+        }
+      }
+      for (const name of tabs)
+        button(
+          name,
+          () => {
+            tab = name;
+            return state ? render() : load();
+          },
+          document.querySelector("nav"),
+        );
+      document.querySelector("#refresh").onclick = load;
+      load();
+    </script>
+  </body>
+</html>
