@@ -351,3 +351,22 @@ def test_position_links_and_log_versions(tmp_path, monkeypatch):
     active = adaptive_api.logs(version=summary["version"])
     assert len(active) == 2 and len(adaptive_api.logs()) == 4
     assert all(r["version"] == summary["version"] for r in active)
+
+
+def test_active_strategy_preserves_wagers_across_pause_and_repeat_save(tmp_path, monkeypatch):
+    monkeypatch.setenv("PG_PAPER_EV_DB", str(tmp_path / "old.sqlite"))
+    lab.ingest(rows(), now=NOW)
+    lab.save_settings(lab.DEFAULT)
+    assert adaptive_api.summary()["version"] == 1
+    lab.save_settings({"paused": True})
+    lab.save_settings({"paused": False})
+    summary = adaptive_api.summary()
+    assert summary["version"] == 3
+    assert summary["activity"] == {"first_version": 1, "detected": 2}
+    assert len(adaptive_api.logs(version=3, first=1)) == 2
+    lab.save_settings({"stake": 0.04})
+    lab.save_settings({"stake": 0.05})
+    summary = adaptive_api.summary()
+    assert summary["activity"] == {"first_version": 5, "detected": 0}
+    assert len(summary["positions"]) == 1
+    assert summary["positions"][0]["version"] == 1

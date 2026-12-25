@@ -233,6 +233,8 @@ def save_settings(values, path=None, expected_version=None):
                 "Settings changed in another session. Refresh before saving."
             )
         c = config(values)
+        if c == old:
+            return
         if (
             c["start"] != old["start"]
             and db.execute("SELECT 1 FROM positions LIMIT 1").fetchone()
@@ -556,7 +558,21 @@ def grade_game(path, game_id, game, when):
                     )
 
 
-def rows(path=None):
+def strategy_start(db, version, current):
+    """Only join consecutive identical configurations, ignoring manual pause."""
+    first = version
+    for row in db.execute(
+        "SELECT version, body FROM settings WHERE version < ? ORDER BY version DESC",
+        (version,),
+    ):
+        prior = DEFAULT | json.loads(row["body"])
+        if (prior | {"paused": current["paused"]}) != current:
+            break
+        first = row["version"]
+    return first
+
+
+def rows(path=None, *, activity=None):
     with database(path) as db:
         v, c = settings(db)
         positions = [
@@ -570,6 +586,13 @@ def rows(path=None):
         FROM positions p JOIN observations o USING(id) ORDER BY p.id"""
             )
         ]
+        if activity is not None:
+            first = strategy_start(db, v, c)
+            detected = db.execute(
+                "SELECT count(*) FROM observations WHERE version BETWEEN ? AND ?",
+                (first, v),
+            ).fetchone()[0]
+            activity.update(first_version=first, detected=detected)
         reasons = dict(
             db.execute(
                 """SELECT json_extract(decision,'$.reason'),count(*) FROM observations

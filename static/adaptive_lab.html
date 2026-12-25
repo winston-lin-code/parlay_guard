@@ -681,11 +681,14 @@
           cache: "no-store",
         });
         if (!res.ok)
-          throw Error(
-            "Request failed (" +
-              res.status +
-              ") " +
-              (await res.text()).slice(0, 200),
+          throw Object.assign(
+            Error(
+              "Request failed (" +
+                res.status +
+                ") " +
+                (await res.text()).slice(0, 200),
+            ),
+            { status: res.status },
           );
         return res;
       }
@@ -1072,11 +1075,7 @@
         const market = slug(p.market_slug) && p.market_slug !== p.event;
         const link = el(
           "a",
-          us
-            ? "Polymarket US"
-            : market
-              ? "Polymarket"
-              : "Polymarket event",
+          us ? "Polymarket US" : market ? "Polymarket" : "Polymarket event",
           parent,
         );
         link.href = us
@@ -1097,6 +1096,15 @@
         );
       }
       function wagers(openOnly) {
+        const first = state.activity?.first_version ?? state.version;
+        const active = (p) =>
+          p.version != null &&
+          +p.version >= +first &&
+          +p.version <= +state.version;
+        const scope =
+          first === state.version
+            ? "v" + state.version
+            : "v" + first + "–" + state.version;
         const source = state.positions
           .filter((p) => !openOnly || !p.grade)
           .map((p) => ({ ...p, placed: new Date(p.opened) }))
@@ -1115,10 +1123,10 @@
           };
         }
         choice("version", "Strategy", [
-          ["current", "Current · v" + state.version],
+          ["current", "Current · " + scope],
           ["all", "All versions"],
           ...[...new Set(source.map((p) => p.version))]
-            .filter((v) => v != null && v !== state.version)
+            .filter((v) => v != null && +v < +first)
             .sort((a, b) => b - a)
             .map((v) => [String(v), "Previous · v" + v]),
         ]);
@@ -1172,14 +1180,18 @@
         list.className = "wagers";
         function draw() {
           list.replaceChildren();
-          const current =
-            f.version === "current" ? String(state.version) : f.version;
+          const inScope = (p) =>
+            f.version === "current"
+              ? active(p)
+              : f.version === "all" || String(p.version) === f.version;
+          const eligible = source.filter(inScope).length;
+          const hidden = source.length - eligible;
           const visible = source.filter((p) => {
             const date = Number.isFinite(+p.placed)
               ? dayFormat.format(p.placed)
               : "";
             return (
-              (current === "all" || String(p.version) === current) &&
+              inScope(p) &&
               (!f.league || p.league === f.league) &&
               (!f.market_type || p.market_type === f.market_type) &&
               (!f.result || f.result === (p.grade || "open")) &&
@@ -1197,7 +1209,75 @@
               : visible.length +
                 " matching wagers · Newest first · Placement times in Eastern time";
           if (!visible.length) {
-            el("p", "No wagers match these filters.", list);
+            const box = panel(
+              list,
+              eligible
+                ? "No matches"
+                : openOnly
+                  ? "No open positions"
+                  : "No wagers for this strategy",
+            );
+            if (eligible) {
+              el(
+                "p",
+                eligible +
+                  " wagers are available before applying your filters.",
+                box,
+              );
+              button(
+                "Clear search and filters",
+                () => {
+                  filters[tab] = { version: f.version };
+                  return render();
+                },
+                box,
+              );
+            } else if (openOnly && state.positions.some(inScope)) {
+              el("p", "All wagers in this selection have settled.", box);
+              button(
+                "View wager history",
+                () => {
+                  filters[tabs[3]] = { version: f.version };
+                  tab = tabs[3];
+                  return render();
+                },
+                box,
+              );
+            } else if (f.version === "current" && state.activity) {
+              const n = state.activity.detected;
+              el(
+                "p",
+                n
+                  ? n +
+                      " opportunities recorded for this strategy. None became wagers. Check Opportunity Logs for rejection reasons."
+                  : "No opportunities recorded for this strategy yet. Check that the scanner is running.",
+                box,
+              );
+              if (state.settings.paused)
+                el("p", "Paper wagering is paused in Strategy Settings.", box);
+              if (n)
+                button(
+                  "View opportunity logs",
+                  () => {
+                    before = null;
+                    allLogs = false;
+                    tab = tabs[7];
+                    return render();
+                  },
+                  box,
+                );
+            }
+            if (hidden) {
+              el("p", hidden + " records hidden by the strategy filter.", box);
+              button(
+                "Show all versions",
+                () => {
+                  filters[tab] = { version: "all" };
+                  return render();
+                },
+                box,
+              );
+            }
             return;
           }
           for (const p of visible) {
@@ -1527,7 +1607,10 @@
           };
           const params = new URLSearchParams();
           if (before) params.set("before", before);
-          if (!allLogs) params.set("version", state.version);
+          if (!allLogs) {
+            params.set("version", state.version);
+            params.set("first", state.activity?.first_version ?? state.version);
+          }
           const rs = await (await api("/logs?" + params)).json();
           if (request !== logRequest) return;
           table(
@@ -1556,13 +1639,26 @@
       }
       async function load() {
         try {
-          state = await (await api()).json();
+          notice.textContent = "Loading paper account…";
+          const prior = state?.version;
+          const next = await (await api()).json();
+          if (!Array.isArray(next.positions) || !next.settings || !next.metrics)
+            throw Error(
+              "Unexpected lab response. Restart the Parlay Guard server.",
+            );
+          if (prior !== undefined && prior !== next.version) {
+            delete filters[tabs[2]];
+            delete filters[tabs[3]];
+            before = null;
+            allLogs = false;
+          }
+          state = next;
           document.querySelector("#stamp").textContent =
             "Updated " + new Date().toLocaleTimeString();
           await render();
         } catch (e) {
           notice.textContent = e.message;
-          if (!state) {
+          if (!state && (e.status === 401 || e.status === 403)) {
             main.replaceChildren();
             const i = field("Paper access key", "", "password");
             button("Open lab", () => {

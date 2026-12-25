@@ -4,6 +4,7 @@ import csv
 import io
 import json
 from pathlib import Path
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, Response
@@ -39,9 +40,11 @@ def page():
 
 @api.get("")
 def summary():
-    version, c, positions, rejected = lab.rows()
+    activity = {}
+    version, c, positions, rejected = lab.rows(activity=activity)
     return dict(
         version=version,
+        activity=activity,
         settings=c,
         positions=positions,
         rejected=rejected,
@@ -57,13 +60,13 @@ def risk():
 
 
 @api.get("/logs")
-def logs(before: int = 9223372036854775807, version: int | None = None):
+def logs(before: int = 9223372036854775807, version: Optional[int] = None, first: Optional[int] = None):
     with lab.database() as db:
         return [
             dict(x)
             for x in db.execute(
-                "SELECT * FROM observations WHERE id<? AND (? IS NULL OR version=?) ORDER BY id DESC LIMIT 100",
-                (before, version, version),
+                "SELECT * FROM observations WHERE id<? AND (? IS NULL OR version BETWEEN ? AND ?) ORDER BY id DESC LIMIT 100",
+                (before, version, first if first is not None else version, version),
             )
         ]
 
