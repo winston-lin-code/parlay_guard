@@ -468,3 +468,37 @@ def test_quick_overview_and_deferred_data(tmp_path, monkeypatch):
     }).json()
     assert counts["rejected"] == full["rejected"]
     assert counts["detected"] == full["activity"]["detected"]
+
+
+def test_private_overview_snapshot(tmp_path, monkeypatch):
+    monkeypatch.setenv("PG_PAPER_EV_DB", str(tmp_path / "paper.sqlite"))
+    monkeypatch.setenv("PG_PAPER_EV_TOKEN", "private-test-key")
+    monkeypatch.delenv("PG_PAPER_EV_NO_AUTH", raising=False)
+    app = FastAPI()
+    app.include_router(adaptive_api.router)
+    client = TestClient(app)
+    headers = {"x-paper-key": "private-test-key"}
+    lab.ingest(rows(), now=NOW)
+    adaptive_api.warm_overview()
+    snapshot = adaptive_api._snapshot_path()
+    assert snapshot.exists()
+    assert "private-test-key" not in snapshot.read_text()
+    assert "positions" not in snapshot.read_text()
+    assert "rules" not in snapshot.read_text()
+    assert client.get("/api/adaptive/preview").status_code == 403
+    assert 'id="preview"' not in client.get("/adaptive-lab").text
+    page = client.get("/adaptive-lab", headers=headers)
+    assert "no-store" in page.headers["cache-control"]
+    assert 'id="preview"' in page.text
+    assert client.get("/api/adaptive/preview", headers=headers).json()["metrics"]["cash"] == 95
+    lab.grade_game(None, "NBA:1", final(211), NOW.isoformat())
+    live = client.get("/api/adaptive?quick=true", headers=headers).json()
+    assert adaptive_api._snapshot()["metrics"]["cash"] == live["metrics"]["cash"]
+    stale = json.loads(snapshot.read_text())
+    stale["as_of"] -= 86401
+    snapshot.write_text(json.dumps(stale))
+    assert adaptive_api._snapshot() is None
+    snapshot.write_text("broken")
+    assert 'id="preview"' not in client.get("/adaptive-lab", headers=headers).text
+    assert client.get("/api/adaptive?quick=true", headers=headers).status_code == 200
+    assert adaptive_api._snapshot() is not None

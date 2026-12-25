@@ -5,12 +5,16 @@ import io
 import json
 import logging
 import sqlite3
+import os
+import tempfile
+import time
+from threading import Lock
 from functools import wraps
 from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from collections import Counter
 from starlette.concurrency import run_in_threadpool
 
@@ -35,11 +39,99 @@ def private(request: Request):
 api = APIRouter(prefix="/api/adaptive", dependencies=[Depends(private)])
 
 
+_cache_lock = Lock()
+
+
+def _snapshot_path():
+    return lab.database_path().with_suffix(".overview.json")
+
+
+def _snapshot():
+    """Display only. Never use a saved overview to make a paper decision."""
+    try:
+        if not lab.database_path().is_file():
+            return None
+        saved = json.loads(_snapshot_path().read_text(encoding="utf-8"))
+        if (saved["format"] == 1 and 0 <= time.time() - saved["as_of"] < 86400
+                and isinstance(saved["metrics"], dict) and isinstance(saved["settings"], dict)):
+            return saved
+    except (OSError, TypeError, ValueError, KeyError):
+        pass
+    return None
+
+
+def _save_snapshot(result, as_of):
+    target = _snapshot_path()
+    temp = None
+    try:
+        metrics = result["metrics"]
+        preview = {k: metrics[k] for k in (
+            "bankroll", "cash", "profit", "roi", "win_rate", "settled", "open_exposure",
+            "current_drawdown", "max_drawdown", "breakdown", "history"
+        )}
+        # Keep initial HTML bounded without truncating the live chart.
+        if len(preview["history"]) > 1000:
+            preview["history"] = None
+        payload = dict(
+            format=1, as_of=as_of, metrics=preview,
+            settings={k: result["settings"][k] for k in
+                      ("start", "stake", "game_cap", "daily_cap", "paused")},
+        )
+        with _cache_lock:
+            current = _snapshot()
+            if current and current["as_of"] >= as_of:
+                return
+            with tempfile.NamedTemporaryFile(mode="w", dir=target.parent,
+                                             encoding="utf-8", delete=False) as f:
+                temp = Path(f.name)
+                json.dump(payload, f, allow_nan=False)
+            os.replace(temp, target)
+    except (OSError, ValueError, TypeError, KeyError):
+        logging.getLogger(__name__).warning("Unable to save adaptive overview", exc_info=True)
+    finally:
+        if temp is not None:
+            try:
+                temp.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def warm_overview():
+    """Refresh an existing account at most once per minute from the scanner."""
+    try:
+        if not lab.database_path().is_file():
+            return
+        saved = _snapshot()
+        if saved and time.time() - saved["as_of"] < 60:
+            return
+        started = time.time()
+        _, settings, positions, _ = lab.rows(include_counts=False)
+        _save_snapshot(dict(settings=settings, metrics=replay.metrics(positions, settings)), started)
+    except Exception:
+        logging.getLogger(__name__).exception("Adaptive preview refresh failed")
+
+
 @router.get("/adaptive-lab", include_in_schema=False)
-def page():
-    return FileResponse(
-        Path(__file__).resolve().parents[1] / "static/adaptive_lab.html"
+def page(request: Request):
+    html = (Path(__file__).resolve().parents[1] / "static/adaptive_lab.html").read_text(
+        encoding="utf-8"
     )
+    try:
+        private(request)
+    except HTTPException:
+        saved = None
+    else:
+        saved = _snapshot()
+    if saved:
+        safe = json.dumps(saved, allow_nan=False).replace("<", "\\u003c")
+        html = html.replace("<!--overview-preview-->",
+                            f'<script id="preview" type="application/json">{safe}</script>')
+    return HTMLResponse(html, headers={"Cache-Control": "private, no-store"})
+
+
+@api.get("/preview")
+def preview():
+    return JSONResponse(_snapshot(), headers={"Cache-Control": "private, no-store"})
 
 
 def dashboard_read(fn):
@@ -61,6 +153,7 @@ def dashboard_read(fn):
 @api.get("")
 @dashboard_read
 def summary(quick: bool = False):
+    started = time.time()
     activity = {}
     version, c, positions, rejected = lab.rows(activity=activity, include_counts=not quick)
     result = dict(
@@ -72,7 +165,12 @@ def summary(quick: bool = False):
         metrics=replay.metrics(positions, c),
         paper_only=True,
     )
-    return JSONResponse(result) if quick else result
+    if quick:
+        from starlette.background import BackgroundTask
+
+        return JSONResponse(result, headers={"Cache-Control": "private, no-store"},
+                            background=BackgroundTask(_save_snapshot, result, started))
+    return result
 
 
 @api.get("/positions")

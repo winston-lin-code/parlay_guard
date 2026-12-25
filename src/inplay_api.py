@@ -15,7 +15,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from . import adaptive_lab
-from .adaptive_api import router as lab_router
+from .adaptive_api import router as lab_router, warm_overview
 from .inplay_scan import MAX_AGE, SCORING_MARKETS, scan_catalog, scan_opportunities, utc
 
 from .sports_inventory import scan_sports_events
@@ -116,7 +116,7 @@ class ScanState:
 
     def start(self):
         self.stop.clear()
-        tasks = ((self.adaptive_settlement_loop,), (self.live_loop,), (self.catalog_loop,), (self.sports_loop,), (self.college_loop,),
+        tasks = ((self.overview_loop,), (self.adaptive_settlement_loop,), (self.live_loop,), (self.catalog_loop,), (self.sports_loop,), (self.college_loop,),
                  (self.board_loop,), (self.score_loop,), (self.halftime_loop,), (self.pro_halftime_loop,),
                  (self.wcbb_loop,), (self.wcbb_settlement_loop,), (self.cs2_loop,),
                  (self.league_live_loop, "nfl", scan_nfl),
@@ -138,6 +138,11 @@ class ScanState:
         for worker in self.workers:
             worker.join(timeout=1)
         self.workers.clear()
+
+    def overview_loop(self):
+        while not self.stop.is_set():
+            warm_overview()
+            self.stop.wait(60)
 
     def adaptive_settlement_loop(self):
         print(f"Adaptive paper database: {adaptive_lab.database_path().absolute()} "

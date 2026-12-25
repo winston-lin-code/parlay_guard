@@ -632,6 +632,7 @@
     </div>
     <nav aria-label="Lab sections"></nav>
     <p id="notice" role="status"></p>
+    <!--overview-preview-->
     <main>
       <div class="cards" aria-busy="true">
         <div>Paper bankroll<strong>—</strong></div>
@@ -680,12 +681,13 @@
             .catch((error) => (notice.textContent = error.message));
         return b;
       }
-      async function api(path = "", body) {
+      async function api(path = "", body, signal) {
         const res = await fetch("/api/adaptive" + path, {
           method: body ? "POST" : "GET",
           headers: { "x-paper-key": key, "Content-Type": "application/json" },
           body: body ? JSON.stringify(body) : undefined,
           cache: "no-store",
+          signal,
         });
         if (!res.ok)
           throw Object.assign(
@@ -817,7 +819,7 @@
         el("h3", name, box);
         return box;
       }
-      function overview(m, c) {
+      function overview(m, c, saved = false) {
         const group = el("div");
         group.className = "cards";
         const icons = [
@@ -865,7 +867,9 @@
         const split = el("div");
         split.className = "split";
         const chart = panel(split, "Bankroll history", "chart");
-        if (m.history.length) curve(chart, m.history, c.start);
+        if (saved && !m.history)
+          el("p", "Full chart available after refresh.", chart);
+        else if (m.history.length) curve(chart, m.history, c.start);
         else
           el(
             "p",
@@ -916,6 +920,7 @@
           })),
           results,
         );
+        if (saved) return;
         const rejected = panel(lower, "Rejected opportunities", "reasons");
         if (!state.rejected) {
           const message = el("p", "Counting opportunities…", rejected);
@@ -1760,14 +1765,48 @@
             });
         }
       }
-      let loadingAccount = false;
+      let loadingAccount = false,
+        previewLabel = "";
+      function showPreview(saved) {
+        if (!saved || state || tab !== tabs[0]) return;
+        try {
+          const stamp = new Date(saved.as_of * 1000).toLocaleString();
+          main.replaceChildren();
+          observer?.disconnect();
+          overview(saved.metrics, saved.settings, true);
+          previewLabel = "Saved overview · " + stamp;
+          notice.textContent = previewLabel + " · Refreshing…";
+        } catch {
+          previewLabel = "";
+          main.replaceChildren();
+        }
+      }
+      const initialPreview = document.querySelector("#preview");
+      if (initialPreview) {
+        try {
+          showPreview(JSON.parse(initialPreview.textContent));
+        } catch {}
+        initialPreview.remove();
+      }
       async function load() {
         if (loadingAccount) return;
         loadingAccount = true;
         try {
-          notice.textContent = "Loading paper account…";
+          if (!previewLabel)
+            notice.textContent = state
+              ? "Refreshing…"
+              : "Loading paper account…";
           const prior = state?.version;
-          const next = await (await api("?quick=true")).json();
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 10000);
+          let next;
+          try {
+            next = await (
+              await api("?quick=true", undefined, controller.signal)
+            ).json();
+          } finally {
+            clearTimeout(timer);
+          }
           if (
             !(Array.isArray(next.positions) || next.positions === null) ||
             !next.settings ||
@@ -1782,17 +1821,35 @@
             before = null;
             allLogs = false;
           }
+          previewLabel = "";
           state = next;
           document.querySelector("#stamp").textContent =
             "Updated " + new Date().toLocaleTimeString();
           await render();
         } catch (e) {
-          notice.textContent = e.message;
-          if (!state && (e.status === 401 || e.status === 403)) {
+          const message =
+            e.name === "AbortError"
+              ? "Refresh timed out. Use Refresh to retry."
+              : e.message;
+          notice.textContent = previewLabel
+            ? previewLabel + " · " + message
+            : message;
+          if (e.status === 401 || e.status === 403) {
+            previewLabel = "";
+            state = undefined;
+            notice.textContent = message;
+            document.querySelector("#stamp").textContent = "";
+            observer?.disconnect();
             main.replaceChildren();
             const i = field("Paper access key", "", "password");
             button("Open lab", () => {
               key = i.value;
+              api("/preview")
+                .then((r) => r.json())
+                .then((saved) => {
+                  if (loadingAccount) showPreview(saved);
+                })
+                .catch(() => {});
               return load();
             });
           }
