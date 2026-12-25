@@ -508,6 +508,87 @@
           font-size: 13px;
         }
       }
+      .wager-filters label {
+        flex: 1 1 21%;
+      }
+      .wager-filters button {
+        flex: 1 1 21%;
+      }
+      .wagers {
+        display: grid;
+        gap: 12px;
+      }
+      .wagers article {
+        background: var(--panel);
+        border: 1px solid var(--edge);
+        border-radius: 15px;
+        padding: 20px;
+        display: grid;
+        grid-template-columns: 2fr 1fr;
+        gap: 10px 26px;
+        overflow-wrap: anywhere;
+      }
+      .wagers h3 {
+        margin: 5px 0;
+      }
+      .wagers a {
+        color: var(--mint);
+        display: inline-block;
+        padding: 8px 0;
+        text-underline-offset: 4px;
+      }
+      .wagers details {
+        grid-column: 1/-1;
+        padding: 0;
+        border: none;
+        color: var(--muted);
+      }
+      .wagers pre {
+        width: 100%;
+        font-size: 13px;
+      }
+      .wagers .line {
+        text-transform: capitalize;
+        padding: 7px 0;
+      }
+      .wagers .line:first-child {
+        border: none;
+      }
+      .wagers b.positive {
+        color: var(--mint);
+      }
+      .wagers b.negative {
+        color: var(--red);
+      }
+      .wagers label {
+        margin-bottom: 12px;
+      }
+      @media (max-width: 800px) {
+        .wager-filters {
+          gap: 12px;
+          padding: 12px;
+        }
+        .wager-filters label,
+        .wager-filters button {
+          flex-basis: 45%;
+          font-size: 13px;
+        }
+        .wager-filters input,
+        .wager-filters select {
+          padding: 9px 5px;
+          width: 100%;
+        }
+        .wagers article {
+          grid-template-columns: 1fr;
+          padding: 14px;
+          gap: 6px;
+        }
+      }
+      @media (max-width: 370px) {
+        .wager-filters label {
+          flex-basis: 100%;
+        }
+      }
     </style>
   </head>
   <body>
@@ -967,7 +1048,219 @@
         observer = new ResizeObserver(draw);
         observer.observe(svg);
       }
+      const placedFormat = new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/New_York",
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        timeZoneName: "short",
+      });
+      const dayFormat = new Intl.DateTimeFormat("sv-SE", {
+        timeZone: "America/New_York",
+      });
+      const filters = {};
+      function marketLink(p, parent) {
+        const slug = (value) =>
+          typeof value === "string" && /^[a-z0-9][a-z0-9_-]*$/i.test(value);
+        if (!slug(p.event)) {
+          el("small", "Link unavailable", parent);
+          return;
+        }
+        const us = p.market_id === "aec-" + p.event;
+        const market = slug(p.market_slug) && p.market_slug !== p.event;
+        const link = el(
+          "a",
+          us
+            ? "Polymarket US"
+            : market
+              ? "Polymarket"
+              : "Polymarket event",
+          parent,
+        );
+        link.href = us
+          ? "https://polymarket.us/sports/" +
+            p.event.split("-")[0] +
+            "/" +
+            p.event +
+            "?marketSlug=" +
+            encodeURIComponent(p.market_id)
+          : "https://polymarket.com/event/" +
+            p.event +
+            (market ? "/" + p.market_slug : "");
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.setAttribute(
+          "aria-label",
+          link.textContent + " · " + p.title + " · " + p.market,
+        );
+      }
+      function wagers(openOnly) {
+        const source = state.positions
+          .filter((p) => !openOnly || !p.grade)
+          .map((p) => ({ ...p, placed: new Date(p.opened) }))
+          .sort((a, b) => b.placed - a.placed || b.id - a.id);
+        const f = (filters[tab] ??= {});
+        const bar = el("div");
+        bar.className = "tools wager-filters";
+        function choice(key, title, values) {
+          const menu = el("select", null, el("label", title, bar));
+          for (const [id, name] of values) el("option", name, menu).value = id;
+          if (values.some(([id]) => id === f[key])) menu.value = f[key];
+          f[key] = menu.value;
+          menu.onchange = () => {
+            f[key] = menu.value;
+            draw();
+          };
+        }
+        choice("version", "Strategy", [
+          ["current", "Current · v" + state.version],
+          ["all", "All versions"],
+          ...[...new Set(source.map((p) => p.version))]
+            .filter((v) => v != null && v !== state.version)
+            .sort((a, b) => b - a)
+            .map((v) => [String(v), "Previous · v" + v]),
+        ]);
+        for (const [k, label] of [
+          ["league", "League"],
+          ["market_type", "Market"],
+        ])
+          choice(k, label, [
+            ["", "All"],
+            ...[...new Set(source.map((p) => p[k]).filter(Boolean))]
+              .sort()
+              .map((v) => [v, v]),
+          ]);
+        if (!openOnly)
+          choice("result", "Result", [
+            ["", "All"],
+            ["open", "Open"],
+            ["win", "Won"],
+            ["loss", "Lost"],
+            ["push", "Push"],
+            ["void", "Void"],
+            ["half", "Half payout"],
+          ]);
+        for (const [k, title] of [
+          ["from", "From (ET)"],
+          ["to", "Through (ET)"],
+          ["query", "Team or selection"],
+        ]) {
+          const i = field(
+            title,
+            f[k] || "",
+            k === "query" ? "search" : "date",
+            bar,
+          );
+          i.oninput = () => {
+            f[k] = i.value;
+            draw();
+          };
+        }
+        button(
+          "Reset filters",
+          () => {
+            delete filters[tab];
+            return render();
+          },
+          bar,
+        );
+        const count = el("p");
+        count.setAttribute("role", "status");
+        const list = el("div");
+        list.className = "wagers";
+        function draw() {
+          list.replaceChildren();
+          const current =
+            f.version === "current" ? String(state.version) : f.version;
+          const visible = source.filter((p) => {
+            const date = Number.isFinite(+p.placed)
+              ? dayFormat.format(p.placed)
+              : "";
+            return (
+              (current === "all" || String(p.version) === current) &&
+              (!f.league || p.league === f.league) &&
+              (!f.market_type || p.market_type === f.market_type) &&
+              (!f.result || f.result === (p.grade || "open")) &&
+              (!f.from || date >= f.from) &&
+              (!f.to || (date && date <= f.to)) &&
+              [p.title, p.market, p.side]
+                .join(" ")
+                .toLowerCase()
+                .includes((f.query || "").toLowerCase().trim())
+            );
+          });
+          count.textContent =
+            f.from && f.to && f.from > f.to
+              ? "Choose an end date on or after the start date."
+              : visible.length +
+                " matching wagers · Newest first · Placement times in Eastern time";
+          if (!visible.length) {
+            el("p", "No wagers match these filters.", list);
+            return;
+          }
+          for (const p of visible) {
+            const card = el("article", null, list);
+            const info = el("div", null, card);
+            el(
+              "small",
+              [
+                p.league,
+                "v" + p.version,
+                Number.isFinite(+p.placed)
+                  ? placedFormat.format(p.placed)
+                  : "Placement time unavailable",
+              ].join(" · "),
+              info,
+            );
+            el("h3", p.title, info);
+            el("div", p.side + " · " + p.market, info);
+            marketLink(p, info);
+            const stats = el("div", null, card);
+            line(stats, "Stake", usd(p.stake));
+            line(stats, "Result", p.grade || "Open");
+            line(stats, "Profit", usd(p.pnl));
+            stats.lastChild.lastChild.className = tone(p.pnl);
+            const details = el("details", null, card);
+            el("summary", "Wager details", details);
+            const { placed, ...record } = p;
+            el("pre", JSON.stringify(record, null, 2), details);
+          }
+          if (openOnly) voidControls(visible);
+        }
+        function voidControls(rows) {
+          const box = el("details", null, list);
+          el("summary", "Record an officially confirmed void", box);
+          const which = el("select", null, el("label", "Market", box));
+          for (const p of rows)
+            el(
+              "option",
+              p.id + " · " + p.title + " · " + p.market,
+              which,
+            ).value = p.id;
+          const src = field("Official void evidence URL", "", "url", box);
+          button(
+            "Record confirmed market void",
+            async () => {
+              const p = rows.find((p) => String(p.id) === which.value);
+              await api("/void", {
+                game_id: p.game_id,
+                market_id: p.market_id,
+                evidence: src.value,
+              });
+              await load();
+            },
+            box,
+          );
+        }
+        draw();
+        button("Export all versions (CSV)", () => download("positions"));
+      }
+      let allLogs = false,
+        logRequest = 0;
       async function render() {
+        const request = ++logRequest;
         main.replaceChildren();
         notice.textContent = "";
         for (const b of document.querySelectorAll("nav button"))
@@ -977,6 +1270,12 @@
         const m = state.metrics,
           c = state.settings;
         if (tab === tabs[0]) {
+          el(
+            "p",
+            "Account totals include all versions. Wager lists default to the current strategy (v" +
+              state.version +
+              ").",
+          );
           overview(m, c);
         }
         if (tab === tabs[1]) {
@@ -1079,35 +1378,7 @@
           });
           button("Export configuration versions", () => download("settings"));
         }
-        if ([tabs[2], tabs[3]].includes(tab)) {
-          button("Export positions", () => download("positions"));
-          table(
-            state.positions
-              .filter((p) => tab === tabs[3] || !p.grade)
-              .slice()
-              .reverse(),
-          );
-        }
-        if (tab === tabs[2] && state.positions.some((p) => !p.grade)) {
-          const which = select(
-            "Market with an officially confirmed void",
-            state.positions
-              .filter((p) => !p.grade)
-              .map((p) => p.id + " · " + p.title + " · " + p.market),
-          );
-          const src = field("Official void evidence URL", "", "url");
-          button("Record confirmed market void", async () => {
-            const p = state.positions.find(
-              (p) => p.id === parseInt(which.value),
-            );
-            await api("/void", {
-              game_id: p.game_id,
-              market_id: p.market_id,
-              evidence: src.value,
-            });
-            await load();
-          });
-        }
+        if ([tabs[2], tabs[3]].includes(tab)) wagers(tab === tabs[2]);
         if ([tabs[4], tabs[6]].includes(tab)) {
           el(
             "p",
@@ -1243,10 +1514,22 @@
         }
         if (tab === tabs[7]) {
           button("Export all opportunities", () => download("observations"));
-          const rs = await (
-            await api("/logs" + (before ? "?before=" + before : ""))
-          ).json();
-          if (tab !== tabs[7]) return;
+          const toggle = field(
+            "Include previous strategy versions",
+            "",
+            "checkbox",
+          );
+          toggle.checked = allLogs;
+          toggle.onchange = () => {
+            allLogs = toggle.checked;
+            before = null;
+            render().catch((e) => (notice.textContent = e.message));
+          };
+          const params = new URLSearchParams();
+          if (before) params.set("before", before);
+          if (!allLogs) params.set("version", state.version);
+          const rs = await (await api("/logs?" + params)).json();
+          if (request !== logRequest) return;
           table(
             rs.map((r) => ({
               id: r.id,

@@ -330,3 +330,24 @@ def test_spread_reference_alias_uses_verified_outcome_order():
     )
     assert pair[0]["bound"] == ("margin", "home", 3.5)
     assert pair[1]["bound"] == ("margin", "away", -3.5)
+
+
+def test_position_links_and_log_versions(tmp_path, monkeypatch):
+    monkeypatch.setenv("PG_PAPER_EV_DB", str(tmp_path / "paper.sqlite"))
+    original = rows()
+    lab.ingest(original, now=NOW)
+    lab.save_settings({"stake": 0.04})
+    placed = NOW + timedelta(seconds=3)
+    current = rows("m2", "2")
+    for r in current:
+        r["market_slug"] = "nba-ny-gs-2026-12-23-total-210pt5"
+    lab.ingest(current, now=placed)
+    summary = adaptive_api.summary()
+    old, new = summary["positions"]
+    assert old["event"] == original[0]["event"] and old["market_slug"] is None
+    assert new["market_slug"] == current[0]["market_slug"]
+    assert new["opened"] == placed.isoformat()
+    assert old["version"] < new["version"] == summary["version"]
+    active = adaptive_api.logs(version=summary["version"])
+    assert len(active) == 2 and len(adaptive_api.logs()) == 4
+    assert all(r["version"] == summary["version"] for r in active)

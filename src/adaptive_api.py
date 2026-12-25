@@ -57,13 +57,13 @@ def risk():
 
 
 @api.get("/logs")
-def logs(before: int = 9223372036854775807):
+def logs(before: int = 9223372036854775807, version: int | None = None):
     with lab.database() as db:
         return [
             dict(x)
             for x in db.execute(
-                "SELECT * FROM observations WHERE id<? ORDER BY id DESC LIMIT 100",
-                (before,),
+                "SELECT * FROM observations WHERE id<? AND (? IS NULL OR version=?) ORDER BY id DESC LIMIT 100",
+                (before, version, version),
             )
         ]
 

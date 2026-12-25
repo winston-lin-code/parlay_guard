@@ -164,6 +164,7 @@ def capture(
                 game_id=f"{league}:{game['espn_id']}",
                 market_id=str(mid),
                 event=event,
+                market_slug=market.get('slug'),
                 title=title,
                 sport="Basketball",
                 league=league,
@@ -562,6 +563,7 @@ def rows(path=None):
             dict(x)
             for x in db.execute(
                 """SELECT p.*,json_extract(o.decision,'$.bound') bound,json_extract(o.data,'$.market') market,json_extract(o.data,'$.league') league,
+        json_extract(o.data,'$.event') event,json_extract(o.data,'$.market_slug') market_slug,
         json_extract(o.data,'$.market_type') market_type,json_extract(o.data,'$.title') title,
         json_extract(o.data,'$.side') original_side,json_extract(o.decision,'$.signal') signal,
         json_extract(o.decision,'$.ev') selected_ev,o.version
