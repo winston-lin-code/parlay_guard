@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
+from collections import Counter
 from starlette.concurrency import run_in_threadpool
 
 from . import adaptive_lab as lab, adaptive_replay as replay, paper_ev
@@ -59,24 +60,62 @@ def dashboard_read(fn):
 
 @api.get("")
 @dashboard_read
-def summary():
+def summary(quick: bool = False):
     activity = {}
-    version, c, positions, rejected = lab.rows(activity=activity)
-    return dict(
+    version, c, positions, rejected = lab.rows(activity=activity, include_counts=not quick)
+    result = dict(
         version=version,
         activity=activity,
         settings=c,
-        positions=positions,
+        positions=None if quick else positions,
         rejected=rejected,
         metrics=replay.metrics(positions, c),
         paper_only=True,
     )
+    return JSONResponse(result) if quick else result
+
+
+@api.get("/positions")
+@dashboard_read
+def position_list():
+    activity = {}
+    version, _, positions, _ = lab.rows(activity=activity, include_counts=False)
+    return JSONResponse(dict(version=version, positions=positions, activity=activity))
+
+
+@api.get("/activity")
+@dashboard_read
+def activity_counts(through: int, version: int, first: int):
+    # Decisions and versions are immutable once committed. The upper ID keeps
+    # counts aligned with the overview even while the scanner appends rows.
+    counts = Counter()
+    detected = invalid = cursor = 0
+    while cursor < through:
+        with lab.database(read_only=True) as db:
+            batch = db.execute(
+                "SELECT id, version, decision FROM observations "
+                "WHERE id > ? AND id <= ? ORDER BY id LIMIT 4096",
+                (cursor, through),
+            ).fetchall()
+        if not batch:
+            break
+        cursor = batch[-1]["id"]
+        for row in batch:
+            if row["version"] is not None and first <= row["version"] <= version:
+                detected += 1
+            decision = lab._metadata(row["decision"])
+            reason = decision.get("reason")
+            if not decision:
+                invalid += 1
+            elif isinstance(reason, str):
+                counts[reason] += 1
+    return dict(rejected=dict(counts), detected=detected, invalid_decisions=invalid)
 
 
 @api.get("/risk")
 @dashboard_read
 def risk():
-    _, c, p, _ = lab.rows()
+    _, c, p, _ = lab.rows(include_counts=False)
     return replay.bootstrap(p, c["start"])
 
 

@@ -615,7 +615,7 @@ def _metadata(raw):
     return value if isinstance(value, dict) else {}
 
 
-def rows(path=None, *, activity=None):
+def rows(path=None, *, activity=None, include_counts=True):
     with database(path, read_only=True) as db:
         v, c = settings(db)
         positions = []
@@ -643,6 +643,16 @@ def rows(path=None, *, activity=None):
             positions.append(pos)
         if activity is not None:
             first = strategy_start(db, v, c)
+            activity.update(first_version=first)
+            if incomplete:
+                activity["incomplete_positions"] = incomplete
+            if not include_counts:
+                activity["through"] = db.execute(
+                    "SELECT coalesce(max(id),0) FROM observations"
+                ).fetchone()[0]
+        if not include_counts:
+            return v, c, positions, None
+        if activity is not None:
             detected = db.execute(
                 "SELECT count(*) FROM observations WHERE version BETWEEN ? AND ?",
                 (first, v),

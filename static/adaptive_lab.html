@@ -632,7 +632,14 @@
     </div>
     <nav aria-label="Lab sections"></nav>
     <p id="notice" role="status"></p>
-    <main></main>
+    <main>
+      <div class="cards" aria-busy="true">
+        <div>Paper bankroll<strong>—</strong></div>
+        <div>Realized profit<strong>—</strong></div>
+        <div>Win rate<strong>—</strong></div>
+        <div>Drawdown<strong>—</strong></div>
+      </div>
+    </main>
     <script>
       const tabs = [
         "Overview",
@@ -910,6 +917,48 @@
           results,
         );
         const rejected = panel(lower, "Rejected opportunities", "reasons");
+        if (!state.rejected) {
+          const message = el("p", "Counting opportunities…", rejected);
+          const snapshot = state;
+          countsFor(snapshot)
+            .then(() => {
+              if (state !== snapshot || !rejected.isConnected) return;
+              message.remove();
+              showReasons(rejected);
+            })
+            .catch(
+              () =>
+                (message.textContent = "Counts unavailable. Refresh to retry."),
+            );
+        } else showReasons(rejected);
+      }
+      function countsFor(snapshot) {
+        if (snapshot.rejected) return Promise.resolve();
+        if (!snapshot.counts) {
+          const query = new URLSearchParams({
+            first: snapshot.activity.first_version,
+            version: snapshot.version,
+            through: snapshot.activity.through,
+          });
+          const activity = snapshot.activity;
+          snapshot.counts = api("/activity?" + query)
+            .then((r) => r.json())
+            .then((data) => {
+              if (activity !== snapshot.activity) return;
+              snapshot.rejected = data.rejected;
+              snapshot.activity.detected = data.detected;
+              snapshot.activity.invalid_decisions = data.invalid_decisions;
+            })
+            .catch((error) => {
+              if (activity === snapshot.activity) snapshot.counts = null;
+              throw error;
+            });
+        }
+        return snapshot.counts;
+      }
+      function showReasons(rejected) {
+        if (state.activity?.invalid_decisions)
+          el("p", "Some decision records could not be read.", rejected);
         const reasons = Object.entries(state.rejected).sort(
           (a, b) => b[1] - a[1],
         );
@@ -1248,27 +1297,44 @@
               );
             } else if (f.version === "current" && state.activity) {
               const n = state.activity.detected;
-              el(
-                "p",
-                n
-                  ? n +
-                      " opportunities recorded for this strategy. None became wagers. Check Opportunity Logs for rejection reasons."
-                  : "No opportunities recorded for this strategy yet. Check that the scanner is running.",
-                box,
-              );
-              if (state.settings.paused)
-                el("p", "Paper wagering is paused in Strategy Settings.", box);
-              if (n)
-                button(
-                  "View opportunity logs",
-                  () => {
-                    before = null;
-                    allLogs = false;
-                    tab = tabs[7];
-                    return render();
-                  },
+              if (n == null) {
+                const msg = el("p", "Checking for new opportunities…", box);
+                countsFor(state)
+                  .then(() => {
+                    if (msg.isConnected) draw();
+                  })
+                  .catch(
+                    () =>
+                      (msg.textContent =
+                        "Activity unavailable. Refresh to retry."),
+                  );
+              } else {
+                el(
+                  "p",
+                  n
+                    ? n +
+                        " opportunities recorded for this strategy. None became wagers. Check Opportunity Logs for rejection reasons."
+                    : "No opportunities recorded for this strategy yet. Check that the scanner is running.",
                   box,
                 );
+                if (state.settings.paused)
+                  el(
+                    "p",
+                    "Paper wagering is paused in Strategy Settings.",
+                    box,
+                  );
+                if (n)
+                  button(
+                    "View opportunity logs",
+                    () => {
+                      before = null;
+                      allLogs = false;
+                      tab = tabs[7];
+                      return render();
+                    },
+                    box,
+                  );
+              }
             }
             if (hidden) {
               el("p", hidden + " records hidden by the strategy filter.", box);
@@ -1283,33 +1349,52 @@
             }
             return;
           }
-          for (const p of visible) {
-            const card = el("article", null, list);
-            const info = el("div", null, card);
-            el(
-              "small",
-              [
-                p.league,
-                "v" + p.version,
-                Number.isFinite(+p.placed)
-                  ? placedFormat.format(p.placed)
-                  : "Placement time unavailable",
-              ].join(" · "),
-              info,
-            );
-            el("h3", p.title, info);
-            el("div", p.side + " · " + p.market, info);
-            marketLink(p, info);
-            const stats = el("div", null, card);
-            line(stats, "Stake", usd(p.stake));
-            line(stats, "Result", p.grade || "Open");
-            line(stats, "Profit", usd(p.pnl));
-            stats.lastChild.lastChild.className = tone(p.pnl);
-            const details = el("details", null, card);
-            el("summary", "Wager details", details);
-            const { placed, ...record } = p;
-            el("pre", JSON.stringify(record, null, 2), details);
+          let offset = 0;
+          function more() {
+            const chunk = visible.slice(offset, offset + 40);
+            offset += chunk.length;
+            for (const p of chunk) {
+              const card = el("article", null, list);
+              const info = el("div", null, card);
+              el(
+                "small",
+                [
+                  p.league,
+                  "v" + p.version,
+                  Number.isFinite(+p.placed)
+                    ? placedFormat.format(p.placed)
+                    : "Placement time unavailable",
+                ].join(" · "),
+                info,
+              );
+              el("h3", p.title, info);
+              el("div", p.side + " · " + p.market, info);
+              marketLink(p, info);
+              const stats = el("div", null, card);
+              line(stats, "Stake", usd(p.stake));
+              line(stats, "Result", p.grade || "Open");
+              line(stats, "Profit", usd(p.pnl));
+              stats.lastChild.lastChild.className = tone(p.pnl);
+              const details = el("details", null, card);
+              el("summary", "Wager details", details);
+              const { placed, ...record } = p;
+              details.ontoggle = () => {
+                if (details.open && !details.querySelector("pre"))
+                  el("pre", JSON.stringify(record, null, 2), details);
+              };
+            }
+            if (offset < visible.length) {
+              const next = button(
+                "Show more wagers (" + (visible.length - offset) + " left)",
+                () => {
+                  next.remove();
+                  more();
+                },
+                list,
+              );
+            }
           }
+          more();
           if (openOnly) voidControls(visible);
         }
         function voidControls(rows) {
@@ -1465,7 +1550,31 @@
           });
           button("Export configuration versions", () => download("settings"));
         }
-        if ([tabs[2], tabs[3]].includes(tab)) wagers(tab === tabs[2]);
+        if ([tabs[2], tabs[3]].includes(tab)) {
+          if (!state.positions) {
+            const snapshot = state;
+            const loading = el("p", "Loading wagers…");
+            if (!snapshot.pending)
+              snapshot.pending = api("/positions")
+                .then((r) => r.json())
+                .finally(() => (snapshot.pending = null));
+            const result = await snapshot.pending;
+            if (request !== logRequest || state !== snapshot) return;
+            if (result.version !== snapshot.version) {
+              loading.textContent =
+                "Strategy changed. Refresh to load the new version.";
+              return;
+            }
+            snapshot.positions = result.positions;
+            if (snapshot.activity.through !== result.activity.through) {
+              snapshot.activity = result.activity;
+              snapshot.counts = null;
+              snapshot.rejected = null;
+            }
+            loading.remove();
+          }
+          wagers(tab === tabs[2]);
+        }
         if ([tabs[4], tabs[6]].includes(tab)) {
           el(
             "p",
@@ -1651,12 +1760,19 @@
             });
         }
       }
+      let loadingAccount = false;
       async function load() {
+        if (loadingAccount) return;
+        loadingAccount = true;
         try {
           notice.textContent = "Loading paper account…";
           const prior = state?.version;
-          const next = await (await api()).json();
-          if (!Array.isArray(next.positions) || !next.settings || !next.metrics)
+          const next = await (await api("?quick=true")).json();
+          if (
+            !(Array.isArray(next.positions) || next.positions === null) ||
+            !next.settings ||
+            !next.metrics
+          )
             throw Error(
               "Unexpected lab response. Restart the Parlay Guard server.",
             );
@@ -1680,6 +1796,8 @@
               return load();
             });
           }
+        } finally {
+          loadingAccount = false;
         }
       }
       for (const name of tabs)

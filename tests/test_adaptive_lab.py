@@ -442,3 +442,29 @@ def test_ingest_and_grade_without_sqlite_json(tmp_path, monkeypatch):
         record = json.loads(db.execute("SELECT data FROM observations WHERE id=1").fetchone()[0])
         assert record["final_home_score"] == 100 and record["final_away_score"] == 111
         assert record["event"] == rows()[0]["event"]
+
+
+def test_quick_overview_and_deferred_data(tmp_path, monkeypatch):
+    monkeypatch.setenv("PG_PAPER_EV_DB", str(tmp_path / "paper.sqlite"))
+    monkeypatch.setenv("PG_PAPER_EV_TOKEN", "test-token")
+    app = FastAPI()
+    app.include_router(adaptive_api.router)
+    client = TestClient(app)
+    for route in ("?quick=true", "/positions", "/activity?through=1&first=1&version=1"):
+        assert client.get("/api/adaptive" + route).status_code == 403
+    client.headers.update({"x-paper-key": "test-token"})
+    lab.ingest(rows(), now=NOW)
+    lab.grade_game(None, "NBA:1", final(211), NOW.isoformat())
+    full = client.get("/api/adaptive").json()
+    quick = client.get("/api/adaptive?quick=true").json()
+    assert quick["metrics"] == full["metrics"]
+    assert quick["positions"] is None and quick["rejected"] is None
+    assert client.get("/api/adaptive/positions").json()["positions"] == full["positions"]
+    lab.ingest(rows("m2", "2"), now=NOW)
+    counts = client.get("/api/adaptive/activity", params={
+        "through": quick["activity"]["through"],
+        "first": quick["activity"]["first_version"],
+        "version": quick["version"],
+    }).json()
+    assert counts["rejected"] == full["rejected"]
+    assert counts["detected"] == full["activity"]["detected"]
