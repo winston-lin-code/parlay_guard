@@ -3,6 +3,7 @@
 import os
 import re
 import sqlite3
+import logging as log
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -139,10 +140,17 @@ class ScanState:
         self.workers.clear()
 
     def adaptive_settlement_loop(self):
+        print(f"Adaptive paper database: {adaptive_lab.database_path().absolute()} "
+              f"(SQLite {sqlite3.sqlite_version})", flush=True)
         while not self.stop.is_set():
             try:
                 adaptive_lab.settle_finals()
-            except (OSError, sqlite3.Error, ValueError, KeyError) as exc:
+            except sqlite3.Error as exc:
+                log.getLogger(__name__).exception(
+                    "Adaptive paper settlement unavailable [%s]",
+                    getattr(exc, "sqlite_errorname", type(exc).__name__),
+                )
+            except (OSError, ValueError, KeyError) as exc:
                 print(f"Adaptive paper settlement unavailable: {type(exc).__name__}", flush=True)
             self.stop.wait(paper_auto_settlement.POLL_SECONDS)
 

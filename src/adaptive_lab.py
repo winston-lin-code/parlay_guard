@@ -2,6 +2,7 @@
 
 import json
 import math
+import logging
 import sqlite3
 from collections import Counter
 from contextlib import contextmanager
@@ -187,14 +188,17 @@ def capture(
     return rows
 
 
+def database_path():
+    legacy = paper_ev.database_path()
+    path = legacy.with_name("adaptive_lab.sqlite3")
+    if path.resolve() == legacy.resolve():
+        path = legacy.with_name("adaptive_strategy_lab.sqlite3")
+    return path
+
+
 @contextmanager
 def database(path=None, *, read_only=False):
-    if path is None:
-        legacy = paper_ev.database_path()
-        path = legacy.with_name("adaptive_lab.sqlite3")
-        if path.resolve() == legacy.resolve():
-            path = legacy.with_name("adaptive_strategy_lab.sqlite3")
-    path = Path(path)
+    path = database_path() if path is None else Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(path, timeout=30)
     db.row_factory = sqlite3.Row
@@ -424,16 +428,21 @@ def ingest(rows, path=None, now=None):
         return
     with database(path) as db:
         v, c = settings(db)
-        account = Account(
-            c,
-            [
-                dict(p)
-                for p in db.execute(
-                    """SELECT p.*,json_extract(o.decision,'$.bound') bound,json_extract(o.data,'$.market') market,
-                  json_extract(o.data,'$.market_type') market_type FROM positions p JOIN observations o USING(id) ORDER BY id"""
-                )
-            ],
-        )
+        # Rebuild exposure without depending on optional SQLite JSON functions.
+        positions = []
+        for row in db.execute(
+            """SELECT p.*, o.decision, o.data FROM positions p
+               LEFT JOIN observations o USING(id) ORDER BY p.id"""
+        ):
+            p = dict(row)
+            decision = _metadata(p.pop("decision"))
+            data = _metadata(p.pop("data"))
+            if not decision or not data:
+                raise ValueError("Missing position metadata; cannot verify conflicts")
+            p.update(bound=decision.get("bound"), market=data["market"],
+                     market_type=data["market_type"])
+            positions.append(p)
+        account = Account(c, positions)
         for record in rows:
             check = now or datetime.now(timezone.utc)
             r = record | {"processed": check.isoformat()}
@@ -502,6 +511,10 @@ def record_snapshot(snapshot):
     try:
         ingest(rows)
     except (sqlite3.Error, OSError, ValueError, KeyError) as exc:
+        if isinstance(exc, sqlite3.Error):
+            logging.getLogger(__name__).exception(
+                "Adaptive ingestion failed [%s]", getattr(exc, "sqlite_errorname", type(exc).__name__)
+            )
         snapshot.setdefault("warnings", []).append(
             f"Adaptive opportunity logging failed: {type(exc).__name__}"
         )
@@ -512,7 +525,7 @@ def settle_finals(path=None, now=None, fetcher=None):
     import requests
 
     now = now or datetime.now(timezone.utc)
-    with database(path) as db:
+    with database(path, read_only=True) as db:
         pending = db.execute(
             "SELECT game_id,data FROM observations WHERE grade IS NULL GROUP BY game_id"
         ).fetchall()
@@ -555,9 +568,10 @@ def grade_game(path, game_id, game, when):
                 continue
             if grade == "void":
                 grade = "push"
+            r.update(final_home_score=game["home_score"], final_away_score=game["away_score"])
             db.execute(
-                """UPDATE observations SET grade=?,settled=?,data=json_set(data,'$.final_home_score',?,'$.final_away_score',?) WHERE id=?""",
-                (grade, when, game["home_score"], game["away_score"], row["id"]),
+                "UPDATE observations SET grade=?,settled=?,data=? WHERE id=?",
+                (grade, when, json.dumps(r), row["id"]),
             )
             p = db.execute(
                 "SELECT * FROM positions WHERE id=?", (row["id"],)

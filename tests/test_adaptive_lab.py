@@ -403,3 +403,42 @@ def test_dashboard_survives_invalid_audit_json(tmp_path, monkeypatch):
     assert result["positions"][0]["stake"] == 5
     assert result["activity"]["invalid_decisions"] == 1
     assert result["rejected"] == {"filter": 1}
+
+
+def test_pending_poll_reads_during_writer(tmp_path, monkeypatch):
+    from src import paper_auto_settlement as results
+
+    path = tmp_path / "lab"
+    lab.ingest(rows(), path, NOW)
+    connect = sqlite3.connect
+    calls = []
+    monkeypatch.setattr(results, "fetch_results", lambda *a, **kw: calls.append(a) or [])
+    with lab.database(path) as db:
+        db.execute("UPDATE observations SET grade='void'")
+        monkeypatch.setattr(sqlite3, "connect", lambda path, **kw: connect(path, timeout=0.1))
+        lab.settle_finals(path, NOW)
+    assert calls
+
+
+def test_ingest_and_grade_without_sqlite_json(tmp_path, monkeypatch):
+    path = tmp_path / "lab"
+    connect = sqlite3.connect
+
+    def limited(*args, **kwargs):
+        db = connect(*args, **kwargs)
+        db.create_function("json_extract", 2, None)
+        db.create_function("json_set", 5, None)
+        return db
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sqlite3, "connect", limited)
+        lab.ingest(rows(), path, NOW)
+        lab.ingest(rows("m2", "2"), path, NOW)
+        lab.grade_game(path, "NBA:1", final(211), NOW.isoformat())
+        lab.grade_game(path, "NBA:1", final(210), NOW.isoformat())
+    wagers = lab.rows(path)[2]
+    assert [p["grade"] for p in wagers] == ["win", None]
+    with lab.database(path, read_only=True) as db:
+        record = json.loads(db.execute("SELECT data FROM observations WHERE id=1").fetchone()[0])
+        assert record["final_home_score"] == 100 and record["final_away_score"] == 111
+        assert record["event"] == rows()[0]["event"]
