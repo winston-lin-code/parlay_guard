@@ -370,3 +370,36 @@ def test_active_strategy_preserves_wagers_across_pause_and_repeat_save(tmp_path,
     assert summary["activity"] == {"first_version": 5, "detected": 0}
     assert len(summary["positions"]) == 1
     assert summary["positions"][0]["version"] == 1
+
+
+def test_dashboard_snapshot_during_writer(tmp_path, monkeypatch):
+    monkeypatch.setenv("PG_PAPER_EV_DB", str(tmp_path / "paper.sqlite"))
+    lab.ingest(rows(), now=NOW)
+    connect = sqlite3.connect
+    with lab.database() as writer:
+        writer.execute("UPDATE positions SET stake=1")
+        monkeypatch.setattr(sqlite3, "connect", lambda path, **kw: connect(path, timeout=0.1))
+        assert adaptive_api.summary()["positions"][0]["stake"] == 5
+        assert len(adaptive_api.logs()) == 2
+        with lab.database(read_only=True) as reader:
+            with pytest.raises(sqlite3.OperationalError):
+                reader.execute("DELETE FROM positions")
+
+
+def test_dashboard_survives_invalid_audit_json(tmp_path, monkeypatch):
+    monkeypatch.setenv("PG_PAPER_EV_DB", str(tmp_path / "paper.sqlite"))
+    monkeypatch.setenv("PG_PAPER_EV_TOKEN", "test-token")
+    lab.ingest(rows(), now=NOW)
+    before = adaptive_api.summary()["metrics"]
+    with lab.database() as db:
+        db.execute("UPDATE observations SET data='bad', decision='{' WHERE id IN (SELECT id FROM positions)")
+    app = FastAPI()
+    app.include_router(adaptive_api.router)
+    client = TestClient(app, headers={"x-paper-key": "test-token"})
+    response = client.get("/api/adaptive")
+    assert response.status_code == 200
+    result = response.json()
+    assert result["metrics"]["cash"] == before["cash"]
+    assert result["positions"][0]["stake"] == 5
+    assert result["activity"]["invalid_decisions"] == 1
+    assert result["rejected"] == {"filter": 1}

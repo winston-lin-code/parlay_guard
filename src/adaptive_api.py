@@ -3,6 +3,9 @@
 import csv
 import io
 import json
+import logging
+import sqlite3
+from functools import wraps
 from pathlib import Path
 from typing import Optional
 
@@ -38,7 +41,24 @@ def page():
     )
 
 
+def dashboard_read(fn):
+    @wraps(fn)
+    def read(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logging.getLogger(__name__).exception("Adaptive lab %s failed", fn.__name__)
+            if isinstance(exc, sqlite3.Error) and getattr(exc, "sqlite_errorcode", 0) in (5, 6):
+                raise HTTPException(503, "Paper database busy. Retry shortly.") from exc
+            code = getattr(exc, "sqlite_errorname", None) or type(exc).__name__
+            raise HTTPException(500, f"Lab {fn.__name__} failed ({code}). Check the server traceback.") from exc
+    return read
+
+
 @api.get("")
+@dashboard_read
 def summary():
     activity = {}
     version, c, positions, rejected = lab.rows(activity=activity)
@@ -54,14 +74,16 @@ def summary():
 
 
 @api.get("/risk")
+@dashboard_read
 def risk():
     _, c, p, _ = lab.rows()
     return replay.bootstrap(p, c["start"])
 
 
 @api.get("/logs")
+@dashboard_read
 def logs(before: int = 9223372036854775807, version: Optional[int] = None, first: Optional[int] = None):
-    with lab.database() as db:
+    with lab.database(read_only=True) as db:
         return [
             dict(x)
             for x in db.execute(
@@ -72,10 +94,11 @@ def logs(before: int = 9223372036854775807, version: Optional[int] = None, first
 
 
 @api.get("/export/{kind}")
+@dashboard_read
 def export(kind: str):
     if kind not in ("positions", "observations", "settings"):
         raise HTTPException(404)
-    with lab.database() as db:
+    with lab.database(read_only=True) as db:
         cur = db.execute("SELECT * FROM " + kind + " ORDER BY 1")
         out = io.StringIO()
         writer = csv.writer(out)

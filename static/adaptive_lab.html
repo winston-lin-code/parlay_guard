@@ -683,7 +683,10 @@
         if (!res.ok)
           throw Object.assign(
             Error(
-              "Request failed (" +
+              (body ? "POST " : "GET ") +
+                "/api/adaptive" +
+                path.split("?")[0] +
+                " failed (" +
                 res.status +
                 ") " +
                 (await res.text()).slice(0, 200),
@@ -1342,7 +1345,11 @@
       async function render() {
         const request = ++logRequest;
         main.replaceChildren();
-        notice.textContent = "";
+        notice.textContent =
+          state.activity?.invalid_decisions ||
+          state.activity?.incomplete_positions
+            ? "Some audit details could not be read. Account totals include all recorded positions. Check the server data before relying on rejection counts."
+            : "";
         for (const b of document.querySelectorAll("nav button"))
           b.setAttribute("aria-current", b.textContent === tab);
         observer?.disconnect();
@@ -1613,6 +1620,13 @@
           }
           const rs = await (await api("/logs?" + params)).json();
           if (request !== logRequest) return;
+          function audit(raw) {
+            try {
+              return JSON.parse(raw);
+            } catch {
+              return { warning: "Unreadable observation metadata" };
+            }
+          }
           table(
             rs.map((r) => ({
               id: r.id,
@@ -1620,8 +1634,8 @@
               market: r.market_id,
               detected: r.detected,
               version: r.version,
-              ...JSON.parse(r.decision),
-              original: JSON.parse(r.data),
+              ...audit(r.decision),
+              original: audit(r.data),
               original_grade: r.grade,
             })),
           );
