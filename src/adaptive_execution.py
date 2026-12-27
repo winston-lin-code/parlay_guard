@@ -18,6 +18,9 @@ from .run_research import live_client
 from .us_wager import decimal as D
 
 
+LIVE_VERSION = 2
+
+
 class Skip(Exception):
     """A single observation is ineligible."""
 
@@ -318,8 +321,17 @@ def budget(store, cfg, funds):
     return cap
 
 
+def check_live_version(approved, live):
+    if live and approved[0] != LIVE_VERSION:
+        raise Halt(
+            f"Real orders require active strategy v{LIVE_VERSION}. "
+            f"Reader is on v{approved[0]}. Execution stopped."
+        )
+
+
 def execute(store, exchange, signal, approved, live, check):
     """The caller owns the local session. A durable reservation precedes any submit."""
+    check_live_version(approved, live)
     version, cfg = approved
     oid, r, d = signal
     require(
@@ -417,7 +429,11 @@ def current(oid, approved):
             raise Halt("Strategy changed. Review settings locally before restarting.")
         require(
             db.execute(
-                "SELECT 1 FROM positions WHERE id=? AND grade IS NULL", (oid,)
+                """SELECT 1 FROM positions p JOIN observations o USING(id)
+                   JOIN reader_events e USING(id)
+                   WHERE p.id=? AND p.grade IS NULL AND e.accepted=1
+                   AND o.version=e.version AND e.version=?""",
+                (oid, approved[0]),
             ).fetchone(),
             "No longer pending",
         )
@@ -433,7 +449,7 @@ def new_signals(after, approved):
                 """
           SELECT e.id,o.data,o.decision FROM reader_events e
           JOIN observations o USING(id) JOIN positions p USING(id)
-          WHERE e.version=? AND e.accepted=1 AND e.id>? AND p.grade IS NULL
+          WHERE e.version=? AND o.version=e.version AND e.accepted=1 AND e.id>? AND p.grade IS NULL
           ORDER BY e.id LIMIT 50""",
                 (approved[0], after),
             )
@@ -443,6 +459,7 @@ def new_signals(after, approved):
 def run(client, live, required_profile=None):
     with closing(read_lab()) as db:
         approved = settings(db)
+    check_live_version(approved, live)
     if required_profile and approved[1]["profile"] != required_profile:
         raise Halt("Wrong strategy. Save the requested profile in Live Reader first.")
     print("Adaptive version", approved[0], json.dumps(approved[1], indent=2))
@@ -481,6 +498,8 @@ def run(client, live, required_profile=None):
         else:
             print("PREVIEW ONLY. No orders will be submitted.")
         with closing(read_lab()) as db:
+            if settings(db) != approved:
+                raise Halt("Strategy changed during startup. Session stopped.")
             cursor = db.execute(
                 "SELECT COALESCE(MAX(id),0) FROM observations"
             ).fetchone()[0]
@@ -531,7 +550,7 @@ def main():
     parser.add_argument(
         "--live",
         action="store_true",
-        help="Require local session confirmation before automatic real orders",
+        help="Require active strategy v2 and local confirmation for real orders",
     )
     parser.add_argument(
         "--require-profile",
@@ -542,7 +561,7 @@ def main():
     if args.env_file.resolve().is_relative_to(Path(__file__).resolve().parents[1]):
         parser.error("Store credentials outside this project")
     try:
-        run(live_client(args.env_file), args.live, args.require_profile)
+        run(lambda: live_client(args.env_file)(), args.live, args.require_profile)
     except KeyboardInterrupt:
         print("Stopped. Check any submitted or unresolved orders at the exchange.")
     except (Halt, Skip) as exc:

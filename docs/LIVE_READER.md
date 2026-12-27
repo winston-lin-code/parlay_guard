@@ -41,6 +41,8 @@ Update and restart the existing reader first. Keep the legacy --live-halftime se
 
 This defaults to authenticated preview. It checks the available balance and watches only new paper acceptances. It can request a preview from the exchange but cannot submit orders in this mode. Review the quoted side, quantity, price and maximum estimated cost before considering live use. If there are no fresh acceptances, no previews are produced.
 
+Real-money execution is pinned to active Adaptive Strategy Lab version 2 in this database. Preview follows the current version. Selecting an archived version in the dashboard only changes the display. If v2 is inactive the executor refuses real orders. Saving changed settings creates a new version and stops live execution. This guard does not restore old settings or replay historical entries. Restart any older executor to apply the guard.
+
 The optional --live flag requires an interactive local confirmation of the displayed strategy version for each session. Once confirmed, orders are automatic without per-order approval. A change to the strategy version stops the session. No remote arming or automatic restart is provided. Ctrl+C in the executor window stops future submissions. It cannot undo a request already sent. Stopping the dashboard by itself is not a kill switch.
 
 ### Limits and residual risks

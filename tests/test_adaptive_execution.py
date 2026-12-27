@@ -48,6 +48,7 @@ def session(tmp_path, monkeypatch):
         EVENT,
         "9–10",
     )[0]
+    lab.save_settings({"min_ev": 0.001})  # Create active v2.
     lab.ingest([dict(r, reader=True, clean_pass=True)], now=NOW)
     with ex.closing(ex.read_lab()) as db:
         approved = ex.settings(db)
@@ -240,9 +241,15 @@ def test_preview_only_is_default(monkeypatch, tmp_path):
     )
     run = Mock()
     monkeypatch.setattr(ex, "run", run)
-    monkeypatch.setattr(ex, "live_client", lambda path: None)
+    client = Mock()
+    monkeypatch.setattr(ex, "live_client", client)
     ex.main()
-    run.assert_called_once_with(None, False, None)
+    run.assert_called_once()
+    factory, live, profile = run.call_args.args
+    assert live is False and profile is None
+    client.assert_not_called()
+    assert factory() is client.return_value.return_value
+    client.assert_called_once_with(tmp_path / "private.env")
 
 
 def test_sdk_transport_is_offline(session, monkeypatch):
@@ -360,3 +367,30 @@ def test_profile_mismatch_prevents_exchange_access(session):
     with pytest.raises(ex.Halt, match="Wrong strategy"):
         ex.run(factory, True, "all_percent_5")
     factory.assert_not_called()
+
+
+@pytest.mark.parametrize("version", [1, 3])
+def test_real_orders_require_active_v2(session, version):
+    assert session.approved[0] == 2
+    with lab.database() as db:
+        if version == 1:
+            db.execute("DELETE FROM settings WHERE version=2")
+        else:
+            db.execute("INSERT INTO settings SELECT 3,body FROM settings WHERE version=2")
+    factory = Mock()
+    with pytest.raises(ex.Halt, match="require active strategy v2"):
+        ex.run(factory, True)
+    factory.assert_not_called()
+    session.approved = (version, session.approved[1])
+    with pytest.raises(ex.Halt, match="require active strategy v2"):
+        attempt(session)
+    session.exchange.orders.create.assert_not_called()
+
+
+def test_reject_mislabeled_v2_signal(session):
+    with lab.database() as db:
+        db.execute("UPDATE observations SET version=1")
+    assert ex.new_signals(0, session.approved) == []
+    with pytest.raises(ex.Skip, match="No longer pending"):
+        attempt(session)
+    session.exchange.orders.create.assert_not_called()
