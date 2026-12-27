@@ -75,6 +75,7 @@ def scan_live(sports, sport, artifact, get_scoreboard, parse_clock, market_candi
     result = {"updated_utc": None, "games": [], "opportunities": [], "warnings": []}
     catalog = utc(sports.get("observed_utc"))
     if artifact is None or catalog is None or not timedelta(seconds=-5) <= started - catalog <= MAX_CATALOG_AGE:
+        result["waiting_for_feed"] = True
         return result
     fixtures = {}
     for fixture in sports.get("games", []):

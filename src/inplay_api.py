@@ -11,11 +11,11 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from . import adaptive_lab
-from .adaptive_api import router as lab_router, warm_overview
+from .adaptive_api import router as lab_router, warm_overview, private
 from .inplay_scan import MAX_AGE, SCORING_MARKETS, scan_catalog, scan_opportunities, utc
 
 from .sports_inventory import scan_sports_events
@@ -95,6 +95,8 @@ class ScanState:
         self.lock = threading.Lock()
         self.stop = threading.Event()
         self.workers = []
+        self.reader_checks = {}
+        self.reader_started = None
         self.snapshot = {"updated_utc": None, "coverage": {}, "opportunities": [], "warnings": []}
         self.catalog = {"cataloged": 0, "open_order_books": 0, "status": "waiting"}
         self.sports = {"status": "waiting", "games": []}
@@ -116,6 +118,9 @@ class ScanState:
 
     def start(self):
         self.stop.clear()
+        with self.lock:
+            self.reader_started = time.monotonic()
+            self.reader_checks.clear()
         tasks = ((self.overview_loop,), (self.adaptive_settlement_loop,), (self.live_loop,), (self.catalog_loop,), (self.sports_loop,), (self.college_loop,),
                  (self.board_loop,), (self.score_loop,), (self.halftime_loop,), (self.pro_halftime_loop,),
                  (self.wcbb_loop,), (self.wcbb_settlement_loop,), (self.cs2_loop,),
@@ -183,6 +188,38 @@ class ScanState:
                 print(f"Paper result poll unavailable: {type(exc).__name__}: {exc}", flush=True)
             self.stop.wait(max(5, paper_auto_settlement.POLL_SECONDS - (time.monotonic() - started)))
 
+    def record_live_check(self, league, snapshot):
+        # Count both sides before ingestion consumes the observations. A completed
+        # empty pass is still evidence that the worker is checking for wagers.
+        count = len(snapshot.get("adaptive", ()))
+        adaptive_lab.record_snapshot(snapshot)
+        if league not in ("NBA", "CBB", "WCBB", "NFL"):
+            return
+        state = "active"
+        if snapshot.get("warnings") or snapshot.get("status") == "feed_unavailable":
+            state = "limited"
+        elif snapshot.get("waiting_for_feed"):
+            state = "waiting"
+        with self.lock:
+            self.reader_checks[league] = (time.monotonic(), state, count)
+
+    def live_activity(self):
+        with self.lock:
+            now = time.monotonic()
+            running = self.reader_started is not None and not self.stop.is_set()
+            checks = {}
+            for league in ("NBA", "CBB", "WCBB", "NFL"):
+                check = self.reader_checks.get(league)
+                age = int(now - check[0]) if check else None
+                if not running:
+                    state = "stopped"
+                elif check is None:
+                    state = "starting" if now - self.reader_started < 60 else "stale"
+                else:
+                    state = "stale" if age >= 60 else check[1]
+                checks[league] = dict(state=state, age=age, selections=check[2] if check else 0)
+            return checks
+
     def live_loop(self):
         while not self.stop.is_set():
             start = time.monotonic()
@@ -191,7 +228,7 @@ class ScanState:
             except Exception as exc:
                 snapshot = {"updated_utc": None, "coverage": {}, "opportunities": [],
                             "warnings": [f"Live scan unavailable: {type(exc).__name__}"]}
-            adaptive_lab.record_snapshot(snapshot)
+            self.record_live_check("NBA", snapshot)
             with self.lock:
                 self.snapshot = snapshot
             self.stop.wait(max(4, 20 - (time.monotonic() - start)))
@@ -293,11 +330,12 @@ class ScanState:
             started = time.monotonic()
             try:
                 value = wcbb_anytime.scan(ledger, adaptive=True)
-                adaptive_lab.record_snapshot(value)
+                self.record_live_check("WCBB", value)
             except Exception as exc:
                 with self.lock:
                     value = {**self.wcbb, "status": "feed_unavailable", "updated_utc": None, "games": [],
                              "warnings": [f"WCBB paper scan unavailable ({type(exc).__name__})."]}
+                self.record_live_check("WCBB", value)
             with self.lock:
                 self.wcbb = value
             self.stop.wait(max(3, 12 - (time.monotonic() - started)))
@@ -476,7 +514,7 @@ class ScanState:
             except Exception as exc:
                 snapshot = {"updated_utc": None, "games": [], "opportunities": [],
                             "warnings": [f"{league.upper()} live scan unavailable: {type(exc).__name__}"]}
-            adaptive_lab.record_snapshot(snapshot)
+            self.record_live_check("CBB" if league == "mbb" else league.upper(), snapshot)
             with self.lock:
                 self.live_sports[league] = snapshot
             self.stop.wait(max(4, 15 - (time.monotonic() - started)))
@@ -505,6 +543,11 @@ def scanner_page(request: Request):
     if not request.query_params.get("phase") and not request.query_params.get("legacy"):
         return FileResponse(ROOT / "static" / "reader.html", headers={"Cache-Control": "no-store"})
     return FileResponse(PAGE, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/api/adaptive/reader/activity", dependencies=[Depends(private)])
+def reader_activity():
+    return JSONResponse(scanner.live_activity(), headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/api/inplay/opportunities")

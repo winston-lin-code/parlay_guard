@@ -125,6 +125,53 @@
         gap: 18px;
         margin-top: 22px;
       }
+      #checks {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+        margin-top: 10px;
+      }
+      #checks > div {
+        background: #0b1421;
+        padding: 10px 12px;
+        border-radius: 10px;
+      }
+      #checks small {
+        display: block;
+        color: var(--soft);
+      }
+      #checks b::before {
+        content: "";
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        margin-right: 8px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      #checks .active {
+        color: var(--mint);
+      }
+      #checks .limited,
+      #checks .stale,
+      #checks .waiting {
+        color: #ffcb79;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        #checks .active::before {
+          animation: beacon 2s infinite;
+        }
+        @keyframes beacon {
+          50% {
+            box-shadow: 0 0 0 5px #64e7c621;
+          }
+        }
+      }
+      @media (max-width: 760px) {
+        #checks {
+          grid-template-columns: repeat(2, 1fr);
+        }
+      }
       .tag {
         background: #10332f;
         color: var(--mint);
@@ -291,6 +338,13 @@
         </div>
         <button id="refresh">Refresh</button>
       </div>
+      <section class="box" aria-label="Live scanner activity">
+        <div class="row">
+          <strong id="signal" role="status">Checking live scanners…</strong>
+          <small>Latest pass per league · before strategy filters</small>
+        </div>
+        <div id="checks"></div>
+      </section>
       <p id="error" role="alert"></p>
       <form id="unlock" hidden>
         <label>Paper access key<input type="password" id="key" /></label
@@ -667,6 +721,92 @@
         }
         return r.json();
       }
+      let activity = null,
+        received = 0,
+        polling = false;
+      function drawChecks() {
+        const grid = $("checks"),
+          signal = $("signal");
+        if (!activity) {
+          grid.replaceChildren();
+          signal.textContent = "Scanner status unavailable";
+          return;
+        }
+        const elapsed = Math.floor((performance.now() - received) / 1000);
+        const states = [];
+        for (const league of labels) {
+          const check = activity[league];
+          const age = check.age == null ? null : check.age + elapsed;
+          const state =
+            elapsed >= 30 || (age >= 60 && check.state !== "stopped")
+              ? "stale"
+              : check.state;
+          const box = grid.children[states.length] || node(grid, "div");
+          const badge = box.firstElementChild || node(box, "b");
+          const detail = box.children[1] || node(box, "small");
+          const disabled = last?.settings.reader[league].enabled === false;
+          const status = disabled ? "disabled" : state;
+          states.push(status);
+          badge.className = status;
+          badge.textContent =
+            league +
+            " · " +
+            {
+              active: "Scanning",
+              starting: "Starting",
+              waiting: "Waiting for feed",
+              limited: "Feed warning",
+              stale: "Delayed",
+              stopped: "Stopped",
+              disabled: "Off",
+            }[status];
+          if (disabled) detail.textContent = "Entries disabled";
+          else if (state === "stopped") detail.textContent = "Scanner offline";
+          else if (age == null) detail.textContent = "No check yet";
+          else {
+            const when =
+              age < 60 ? age + "s ago" : Math.floor(age / 60) + "m ago";
+            detail.textContent =
+              when +
+              " · " +
+              check.selections +
+              (check.selections === 1 ? " selection" : " selections");
+          }
+        }
+        const enabled = states.filter((x) => x !== "disabled");
+        const active = enabled.filter((x) => x === "active").length;
+        const title = last?.settings.paused
+          ? "Paper entries paused"
+          : !enabled.length
+            ? "All leagues disabled"
+            : active
+              ? "Scanning for wagers · " +
+                active +
+                "/" +
+                enabled.length +
+                " leagues active"
+              : enabled.every((s) => s === "stopped")
+                ? "Live scanners stopped"
+                : enabled.includes("stale")
+                  ? "Live scans delayed"
+                  : enabled.includes("limited")
+                    ? "Check live feeds"
+                    : "Waiting for live scans";
+        if (signal.textContent !== title) signal.textContent = title;
+      }
+      async function checkActivity() {
+        if (document.hidden || polling || !$("unlock").hidden) return;
+        polling = true;
+        try {
+          activity = await request("reader/activity");
+          received = performance.now();
+        } catch {
+          activity = null;
+        } finally {
+          polling = false;
+          drawChecks();
+        }
+      }
       async function refresh(poll = false) {
         if (poll && (busy || before || document.hidden || !$("unlock").hidden))
           return;
@@ -688,6 +828,7 @@
           $("unlock").hidden = true;
           if (data.unchanged) return;
           last = data;
+          if (activity) drawChecks();
           $("scan").textContent = data.updated
             ? "Last recorded activity " + stamp(data.updated)
             : "Waiting for the first adaptive observation";
@@ -740,7 +881,10 @@
         $("key").value = "";
         refresh();
       };
-      $("refresh").onclick = () => refresh();
+      $("refresh").onclick = () => {
+        refresh();
+        checkActivity();
+      };
       $("sort").onchange = renderStats;
       $("direction").onclick = () => {
         sortDir *= -1;
@@ -786,6 +930,12 @@
           refresh();
         };
       refresh();
+      checkActivity();
+      setInterval(checkActivity, 10000);
+      setInterval(() => {
+        if (activity && !document.hidden) drawChecks();
+      }, 1000);
+      document.addEventListener("visibilitychange", checkActivity);
       setInterval(() => refresh(true), 15000);
     </script>
   </body>

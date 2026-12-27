@@ -287,3 +287,27 @@ def test_duplicate_conflict_and_version_preserve_cash(client):
     assert get(client, feed="rejected")["feed"][0]["reason"] == "opposing_position"
     assert get(client, version=1, feed="rejected")["feed"][0]["reason"] == "duplicate"
     assert len(get(client, version=1)["feed"]) == 1
+
+
+def test_reader_activity_tracks_workers_without_wagers(client, monkeypatch):
+    state = inplay_api.ScanState()
+    monkeypatch.setattr(inplay_api, "scanner", state)
+    url = "/api/adaptive/reader/activity"
+    assert client.get(url, headers={"x-paper-key": "wrong"}).status_code == 403
+    assert client.get(url).json()["NBA"]["state"] == "stopped"
+    state.reader_started = inplay_api.time.monotonic()
+    assert client.get(url).json()["NBA"]["state"] == "starting"
+    state.record_live_check("NBA", {"adaptive": [], "warnings": []})
+    state.record_live_check("NFL", {"waiting_for_feed": True})
+    state.record_live_check("CBB", {"warnings": ["feed error"]})
+    state.record_live_check("WCBB", {"adaptive": [pick(1, "WCBB", 4)]})
+    checks = client.get(url).json()
+    assert checks["NBA"]["state"] == "active" and checks["NBA"]["selections"] == 0
+    assert checks["NFL"]["state"] == "waiting"
+    assert checks["CBB"]["state"] == "limited"
+    assert checks["WCBB"]["selections"] == 1
+    assert get(client)["feed"] == []
+    state.reader_checks["NBA"] = (state.reader_started - 61, "active", 0)
+    assert client.get(url).json()["NBA"]["state"] == "stale"
+    state.shutdown()
+    assert client.get(url).json()["NBA"]["state"] == "stopped"
