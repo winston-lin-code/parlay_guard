@@ -713,3 +713,14 @@ def auto_paper_export(request: Request):
     return Response(paper_strategies.csv_export(), media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="parlay_guard_strategy_paper_history.csv"',
                              "Cache-Control": "no-store"})
+
+
+@router.get("/api/adaptive/reader/timing", dependencies=[Depends(private)])
+def reader_timing(version: int, source: str = "real"):
+    from .reader_timing import report
+    if source not in ("real", "paper"):
+        raise HTTPException(400, "Choose real or paper results")
+    try:
+        return JSONResponse(report(version, source), headers={"Cache-Control": "private, no-store"})
+    except sqlite3.Error:
+        raise HTTPException(503, "Timing records unavailable") from None

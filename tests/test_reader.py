@@ -356,3 +356,66 @@ def test_legacy_one_percent_unchanged():
     assert original["proposed"] == pytest.approx(1.0542)
     assert original["global_cap"] == pytest.approx(3.1626)
     assert five["proposed"] == pytest.approx(5.271)
+
+
+@pytest.mark.parametrize("league,period,clock,window", [
+    ("CBB", "H1", "18:00", "Early"), ("NBA", "Q2", "08:00", "Middle"),
+    ("WCBB", "Q1", "03:00", "Late"), ("NFL", "Q4", "15:01", "Unsplit"),
+    ("NBA", "OT", "03:00", "Unsplit"), ("NBA", "Q2", "", "Unsplit"),
+])
+def test_signal_windows(league, period, clock, window):
+    from src.reader_timing import timing
+    assert timing(dict(league=league, period=period, phase="live", clock=clock)) == (period, window)
+
+
+def test_timing_isolated_results(client):
+    from contextlib import closing
+    import json
+    from unittest.mock import Mock
+    from src import reader_timing as timing, adaptive_execution as executor
+
+    url = "/api/adaptive/reader/timing?version=2"
+    assert client.get(url, headers={"x-paper-key": "wrong"}).status_code == 403
+    cfg = deepcopy(reader.DEFAULTS)
+    cfg["NBA"]["pregame"] = True
+    lab.save_settings({"reader": cfg})
+    pre = pick(2) | dict(phase="pregame", period="Pre", start_utc=(NOW+timedelta(minutes=10)).isoformat())
+    lab.ingest([pick(1), pre], now=NOW)
+    settle(1, 200)
+    paper = client.get(url+"&source=paper").json()["groups"]
+    assert len(paper) == 2
+    assert paper[0]["window"] == "Under 15 min before"
+    assert paper[1]["losses"] == 1
+    assert paper[1]["category"] == "Reversed Under to Over"
+    assert client.get(url).json()["missing"]
+    payload = dict(marketSlug="test", intent="ORDER_INTENT_BUY_SHORT", quantity=2)
+    with closing(executor.ledger(lab.database_path().with_name("adaptive_us_orders.sqlite3"))) as db:
+        with db:
+            db.execute("INSERT INTO attempts VALUES(?,?,?,?,?,?,?,?,?)",
+                       ("NBA:1",pick(1)["event"],1,2,"2026-12-25","1.50",
+                        json.dumps(payload),timing.FILLED,"verified"))
+            db.execute("INSERT INTO attempts(game,signal,version,state) VALUES('NBA:2',2,2,'submitted')")
+    group, = client.get(url).json()["groups"]
+    assert group["total"] == 1 and group["settled"] == 0
+    exchange = Mock()
+    exchange.orders.retrieve.return_value = dict(order=dict(
+        **payload, state=timing.FILLED, cumQuantity="2", id="verified"))
+    def amount(value):
+        return dict(currency="USD",value=str(value))
+    before = dict(marketMetadata=dict(slug="test"),netPosition="-3",
+                  cost=amount("1.2"),realized=amount("0"))
+    resolution = dict(beforePosition=before,afterPosition=dict(netPosition="0",realized=amount(".8")),
+                      updateTime=(NOW+timedelta(hours=3)).isoformat())
+    exchange.portfolio.activities.return_value = dict(activities=[
+        dict(type=timing.RESOLUTION, positionResolution=resolution)])
+    timing.sync(exchange)
+    assert client.get(url).json()["groups"][0]["settled"] == 0
+    before["netPosition"] = "-2"
+    timing.sync(exchange)
+    timing.sync(exchange)
+    assert exchange.orders.retrieve.call_count == 2
+    group, = client.get(url).json()["groups"]
+    assert (group["stake"],group["profit"],group["wins"]) == (1.2,.8,1)
+    assert client.get(url+"&source=paper").json()["groups"] == paper
+    assert not client.get(url.replace("=2","=1")).json()["groups"]
+    exchange.orders.create.assert_not_called()

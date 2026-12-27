@@ -381,6 +381,21 @@
         >
         <p id="policy"></p>
       </div>
+      <details id="timing" open>
+        <summary>Entry timing &amp; wager type</summary>
+        <div class="fields" id="timingFields">
+          <label>Results<select id="timingSource"><option value="real">Real fills</option><option value="paper">Paper wagers</option></select></label>
+          <label>Compare<select id="timingGroup"><option value="phase">Pregame vs live</option><option value="period">Quarter / half</option><option value="window">Time within period</option><option value="category">Wager type</option><option value="cross" selected>Period × type</option><option value="detail">Time × type</option></select></label>
+        </div>
+        <p id="timingState" role="status">Loading timing records…</p>
+        <div class="scroll" tabindex="0" id="timingTable" hidden>
+          <table>
+            <thead><tr><th>Entry</th><th>League</th><th>Type</th><th>Total</th><th>Pending</th><th>Settled</th><th>W–L</th><th>Win rate</th><th>Settled stake</th><th>Net</th><th>ROI</th></tr></thead>
+            <tbody id="timingRows"></tbody>
+          </table>
+        </div>
+        <small>Timing uses the signal clock. Early, middle and late split each regulation period into thirds. Pregame uses time until scheduled start. Real results use exchange position cost and realized P&amp;L. Pending includes unverified settlements. Small samples are exploratory. Filters in this panel are independent.</small>
+      </details>
       <details>
         <summary>League settings &amp; stake limits</summary>
         <p>
@@ -790,6 +805,77 @@
         }
         return r.json();
       }
+      const timingLeague = input($("timingFields"), "timingLeague", "League", ["", ...labels]);
+      const timingType = input($("timingFields"), "timingType", "Wager type", [""]);
+      const timingPeriod = input($("timingFields"), "timingPeriod", "Period", [""]);
+      let timingData, timingSeq = 0;
+      function drawTiming() {
+        if (!timingData) return;
+        const {groups, sync, unmatched, missing, version, real} = timingData;
+        const mode = $("timingGroup").value, rows = new Map();
+        for (const g of groups) {
+          if ((timingLeague.value && timingLeague.value !== g.league) ||
+              (timingType.value && timingType.value !== g.category) ||
+              (timingPeriod.value && timingPeriod.value !== g.period)) continue;
+          const entry = mode === "phase" ? (g.period === "Pregame" ? "Pregame" : "Live")
+            : mode === "category" ? (timingPeriod.value || "All times")
+            : ["detail","window"].includes(mode) ? g.period + " · " + g.window : g.period;
+          const type = ["detail","cross","category"].includes(mode) ? g.category : timingType.value || "All types";
+          const key = JSON.stringify([entry,g.league,type]);
+          if (!rows.has(key)) rows.set(key,{entry,league:g.league,type});
+          const row = rows.get(key);
+          for (const k of ["total","settled","wins","losses","profit","stake"])
+            row[k] = (row[k] || 0) + g[k];
+        }
+        const body = $("timingRows");
+        body.replaceChildren();
+        $("timingTable").hidden = !rows.size;
+        const info = [real ? "Real fills" : "Paper wagers", "v"+version];
+        if (missing) info.push("Local order ledger unavailable");
+        else if (!rows.size) info.push(groups.length ? "No matching entries" : real ? "No matched confirmed fills" : "No wagers");
+        if (unmatched) info.push(unmatched+" fills without matching signal");
+        if (real && sync) info.push("Results checked "+stamp(sync.checked), sync.errors+" check errors");
+        else if (real && groups.length) info.push("Awaiting exchange result sync");
+        $("timingState").textContent = info.join(" · ");
+        for (const r of [...rows.values()].sort((a,b)=>b.settled-a.settled || b.total-a.total)) {
+          const tr = node(body,"tr"), n = r.wins+r.losses;
+          for (const v of [r.entry,r.league,r.type,r.total,r.total-r.settled,r.settled,
+              r.wins+"–"+r.losses,pct(n ? r.wins/n : null),usd(r.settled ? r.stake : null)]) node(tr,"td",v);
+          node(tr,"td",usd(r.settled ? r.profit : null),tone(r.profit));
+          node(tr,"td",pct(r.stake ? r.profit/r.stake : null),tone(r.profit));
+        }
+      }
+      async function loadTiming(reset=false) {
+        const id = ++timingSeq;
+        if (reset) {
+          timingData = null;
+          $("timingRows").replaceChildren();
+          $("timingTable").hidden = true;
+          $("timingState").textContent = "Loading timing records…";
+        }
+        if (!last || document.hidden || !$("timing").open) return;
+        const version = Number($("version").value || last.latest), source = $("timingSource").value;
+        try {
+          const data = await request("reader/timing?version="+version+"&source="+source);
+          if (id !== timingSeq) return;
+          timingData = {...data,version,real:source==="real"};
+          for (const [el,k] of [[timingType,"category"],[timingPeriod,"period"]]) {
+            const previous = el.value;
+            const keys = [...new Set(data.groups.map(g=>g[k]))].sort();
+            el.replaceChildren(new Option("All",""),...keys.map(s=>new Option(s,s)));
+            el.value = keys.includes(previous) ? previous : "";
+          }
+          drawTiming();
+        } catch {
+          if (id !== timingSeq) return;
+          timingData = null;
+          $("timingTable").hidden = true;
+          $("timingState").textContent = "Timing unavailable · check dashboard server version";
+        }
+      }
+      $("timingFields").onchange = e => e.target === $("timingSource") ? loadTiming(true) : drawTiming();
+      $("timing").ontoggle = () => loadTiming(true);
+      setInterval(()=>loadTiming(),30000);
       let activity = null,
         received = 0,
         polling = false;
@@ -893,7 +979,7 @@
           const orders = activity.v2_orders;
           $("realOrders").textContent = orders
             ? `V2 · ${orders.attempts} recorded attempts · ${orders.filled} confirmed fills`
-            : "No V2 order ledger available";
+            : "V2 counts unavailable · check dashboard server version";
           received = performance.now();
         } catch {
           activity = null;
@@ -936,6 +1022,7 @@
             $("version").add(new Option("v" + v, v)),
           );
           $("version").value = selected;
+          if (!timingData || timingData.version !== Number(selected || last.latest)) loadTiming(true);
           const changed = editingVersion !== data.latest;
           configure();
           if (changed) profileControls();
@@ -1013,6 +1100,7 @@
         refresh();
       };
       $("version").onchange = () => {
+        loadTiming(true);
         before = "";
         refresh();
       };
