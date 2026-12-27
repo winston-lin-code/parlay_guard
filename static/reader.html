@@ -332,7 +332,6 @@
         <div>
           <h1>Live Reader</h1>
           <span class="tag">Adaptive · Paper results</span>
-          <strong id="execution" class="down" role="alert"></strong>
         </div>
         <div>
           <p id="stamp" role="status">Checking saved results…</p>
@@ -340,6 +339,14 @@
         </div>
         <button id="refresh">Refresh</button>
       </div>
+      <section class="box" aria-label="Real money execution">
+        <div class="row">
+          <strong>Polymarket US · Real money</strong>
+          <strong id="execution" role="status">Checking executor…</strong>
+        </div>
+        <p id="realOrders"></p>
+        <small>Local executor records only. Scanner activity and paper wagers below do not confirm real orders.</small>
+      </section>
       <section class="box" aria-label="Live scanner activity">
         <div class="row">
           <strong id="signal" role="status">Checking live scanners…</strong>
@@ -851,11 +858,16 @@
         polling = true;
         try {
           activity = await request("reader/activity");
-          $("execution").textContent = activity.execution || "";
+          $("execution").textContent = activity.execution || "Execution status unavailable";
+          const orders = activity.v2_orders;
+          $("realOrders").textContent = orders
+            ? `V2 · ${orders.attempts} recorded attempts · ${orders.filled} confirmed fills`
+            : "No V2 order ledger available";
           received = performance.now();
         } catch {
           activity = null;
           $("execution").textContent = "Execution status unavailable";
+          $("realOrders").textContent = "";
         } finally {
           polling = false;
           drawChecks();

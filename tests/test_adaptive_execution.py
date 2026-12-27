@@ -394,3 +394,24 @@ def test_reject_mislabeled_v2_signal(session):
     with pytest.raises(ex.Skip, match="No longer pending"):
         attempt(session)
     session.exchange.orders.create.assert_not_called()
+
+
+def test_real_status_separates_attempts_and_fills(session):
+    from src.inplay_api import reader_activity
+    import json
+
+    def status():
+        return json.loads(reader_activity().body)
+
+    assert "No active" in status()["execution"]
+    with ex.closing(ex.ledger(lab.database_path().with_name("adaptive_us_orders.sqlite3"))) as db:
+        with db:
+            db.executemany("INSERT INTO attempts(game,version,state) VALUES(?,?,?)", [
+                ("old", 1, "ORDER_STATE_FILLED"), ("new", 2, "ORDER_STATE_FILLED"),
+                ("unknown", 2, "pending"), ("missed", 2, "ORDER_STATE_EXPIRED"),
+            ])
+        with ex.ownership(db, 2, True):
+            data = status()
+            assert data["v2_orders"] == {"attempts": 3, "filled": 1}
+            assert "Live automation active" in data["execution"]
+            assert "unconfirmed" in data["execution"]
