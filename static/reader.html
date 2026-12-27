@@ -331,7 +331,8 @@
       <div class="row">
         <div>
           <h1>Live Reader</h1>
-          <span class="tag">Adaptive · Paper only</span>
+          <span class="tag">Adaptive · Paper results</span>
+          <strong id="execution" class="down" role="alert"></strong>
         </div>
         <div>
           <p id="stamp" role="status">Checking saved results…</p>
@@ -804,9 +805,11 @@
         polling = true;
         try {
           activity = await request("reader/activity");
+          $("execution").textContent = activity.execution || "";
           received = performance.now();
         } catch {
           activity = null;
+          $("execution").textContent = "Execution status unavailable";
         } finally {
           polling = false;
           drawChecks();

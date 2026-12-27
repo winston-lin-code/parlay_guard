@@ -27,3 +27,27 @@ Win rate uses wins divided by wins plus losses. Realized ROI uses net realized p
 The default request reads stored version totals and one page of up to 30 events. Narrow date, status, phase, period and numeric filters recompute matching wager statistics from SQLite. Dates use Eastern time. Market, probability and EV filters describe the original signal. Entry price describes the executed side. The active page polls every 15 seconds. Last recorded activity reflects the latest reader observation batch or settlement. An API refresh alone does not establish scanner health.
 
 Run the offline reader checks with python -m pytest tests/test_reader.py -q. Fixtures are synthetic and do not establish profitability or out-of-sample performance.
+
+## Optional local Polymarket US executor
+
+The web server and paper scanner cannot start trading. A separate local process can follow future accepted reader signals. It opens the paper database read-only and keeps a separate adaptive_us_orders.sqlite3 beside it. The dashboard shows a heartbeat and unconfirmed-order alert. The performance table remains paper data. Use the exchange for actual fills, fees, open positions and results.
+
+Only use an eligible account in a supported location. Revoke any credential that was pasted into chat, logs or source control. Use a new private file outside the project with POLYMARKET_US_KEY_ID and POLYMARKET_US_SECRET_KEY on separate KEY=value lines. Restrict the file to your Windows account. Never send the file to anyone. The dashboard's password-free setting does not authorize trading.
+
+Update and restart the existing reader first. Keep the legacy --live-halftime service and any other automated trading on the account off. Use the same Python environment, project directory and paper database location in a second local PowerShell window. The implementation was checked against polymarket-us 2.4.1 using simulated responses.
+
+    py -m pip install "polymarket-us==2.4.1"
+    py -m src.adaptive_execution --env-file "$HOME\parlay-us.env"
+
+This defaults to authenticated preview. It checks the available balance and watches only new paper acceptances. It can request a preview from the exchange but cannot submit orders in this mode. Review the quoted side, quantity, price and maximum estimated cost before considering live use. If there are no fresh acceptances, no previews are produced.
+
+The optional --live flag requires an interactive local confirmation of the displayed strategy version for each session. Once confirmed, orders are automatic without per-order approval. A change to the strategy version stops the session. No remote arming or automatic restart is provided. Ctrl+C in the executor window stops future submissions. It cannot undo a request already sent. Stopping the dashboard by itself is not a kill switch.
+
+### Limits and residual risks
+
+- The entire available USD buying power can be lost over successive orders. Sizing uses the current buying power, including funds made available during the session. It ignores the paper starting balance for dollar sizing. The session rejects a stake above 5%, game cap above 10%, disabled conflict checks or a paused account. There is no independent daily loss stop. If configured, the daily stake limit counts attempted maximum costs for the UTC date.
+- Lab pauses, exclusions, cash limits and stake minimums still affect which paper signals exist. A paper loss pause is not a live P&L stop. Experimental reversals can have negative model EV. Inspect the league settings before confirming.
+- Only clean source passes with fresh, accepted, pending paper positions qualify. Orders use whole contracts at a verified US limit, with a fee estimate and fill-or-kill instructions. A price or score can still change between checks and execution. Ambiguous team, game, market or rule mappings are skipped. Some leagues and contracts may have no eligible US equivalent.
+- One attempt per game, including rejected attempts. Existing same-event positions, outstanding orders and incomplete position snapshots block orders. Use one account and one database location. Do not run another trading process against the same account. Independent external orders can race a balance check.
+- Unknown responses stop execution. Known exchange IDs are checked on restart. A reservation without an exchange ID blocks further sessions pending manual reconciliation with exchange records. Preserve the ledger and do not clear it to retry an uncertain order.
+- No live exchange submission was used for development or validation. Run the offline tests with python -m pytest tests/test_adaptive_execution.py -q.

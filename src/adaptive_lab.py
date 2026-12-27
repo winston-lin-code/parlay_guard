@@ -173,6 +173,8 @@ def capture(
                 market_id=str(mid),
                 event=event,
                 market_slug=market.get('slug'),
+                line=market.get("line"),
+                start_utc=game["tip"].isoformat() if game.get("tip") else game.get("start_utc"),
                 title=title,
                 sport="Football" if league == "NFL" else "Basketball",
                 period=reader.period(league, game.get("period_text") or game.get("period")) if phase == "live" else "Pre",
@@ -527,7 +529,8 @@ def ingest(rows, path=None, now=None):
 
 
 def record_snapshot(snapshot):
-    rows = [r | {"reader": True} for r in snapshot.pop("adaptive", [])]
+    clean = not snapshot.get("warnings") and snapshot.get("status") != "feed_unavailable"
+    rows = [r | {"reader": True, "clean_pass": clean} for r in snapshot.pop("adaptive", [])]
     try:
         ingest(rows)
     except (sqlite3.Error, OSError, ValueError, KeyError) as exc:

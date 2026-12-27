@@ -552,7 +552,23 @@ def scanner_page(request: Request):
 
 @router.get("/api/adaptive/reader/activity", dependencies=[Depends(private)])
 def reader_activity():
-    return JSONResponse(scanner.live_activity(), headers={"Cache-Control": "private, no-store"})
+    data = scanner.live_activity()
+    # Local executor owns this ledger. The web application can only read status.
+    path = adaptive_lab.database_path().with_name("adaptive_us_orders.sqlite3")
+    if path.is_file():
+        from contextlib import closing
+        try:
+            with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=.1)) as db:
+                session = db.execute("SELECT version,beat FROM live_session WHERE id=1").fetchone()
+                unresolved = db.execute("SELECT 1 FROM attempts WHERE state IN ('pending','submitted') LIMIT 1").fetchone()
+                if session:
+                    data["execution"] = ("Live automation active" if 0 <= time.time()-session[1] < 30
+                                         else "Live status unknown") + f" · v{session[0]}"
+                if unresolved:
+                    data["execution"] = "Real order unconfirmed · check Polymarket US"
+        except sqlite3.Error:
+            data["execution"] = "Live status unavailable"
+    return JSONResponse(data, headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/api/inplay/opportunities")

@@ -340,6 +340,7 @@ def adaptive_pair(game, event, market, sides, book, probability, period, stamp):
         screened = max(0, item["probability"]-PROBABILITY_HAIRCUT)
         rows.append(dict(**item, game_id=f"{game['league']}:{game['id']}",
             market_id=market["slug"], event=event["slug"], league=game["league"],
+            start_utc=game["tip"].isoformat() if game.get("tip") else None,
             sport="Football" if game["league"]=="NFL" else "Basketball",
             title=f"{pair['away']['side']} @ {pair['home']['side']}", phase="live", score=game["scores"],
             period=period, clock=game.get("clock_text",""), market="Full-game moneyline",
