@@ -171,3 +171,33 @@ def test_pro_halftime_dashboard_keeps_rule_and_filters_expired_quotes(monkeypatc
     assert [entry["event"] for entry in pro["entries"]] == ["nhl-test"]
     assert bool(pro["warning"]) is live
     assert all(set(item["games"][0]["quotes"]) == {"home"} for item in pro["scans"])
+
+
+def test_nba_scan_warning_is_safe_and_specific():
+    import requests
+    response = requests.Response()
+    response.status_code = 429
+    assert scan.scan_issue(requests.HTTPError("private", response=response)) == "HTTP 429"
+    assert scan.scan_issue(ValueError("private")) == "ValueError"
+    assert "too old" in scan.scan_issue(ValueError("Upstream returned a cached live feed"))
+
+
+def test_nba_stale_history_retries_once_per_date_per_pass(monkeypatch):
+    day = NOW.astimezone(scan.ET).date()
+    games = {k: dict(slug=k, home="NY", away="GS", day=day, tip=NOW, phase="pre", clock=None)
+             for k in ("one", "two")}
+    monkeypatch.setattr(scan, "scoreboard", lambda d: [])
+    monkeypatch.setattr(scan, "parse_games", lambda *args: games)
+    monkeypatch.setattr(scan, "event_markets", lambda g: [{"sportsMarketType": "moneyline"}])
+    calls = []
+
+    def stale(game):
+        calls.append(game["day"])
+        raise scan.NBAHistoryUnavailable("Completed results too old")
+
+    monkeypatch.setattr(scan, "game_prior", stale)
+    for _ in range(2):
+        result = scan.scan_opportunities()
+        assert "NBA pregame inputs: Completed results too old" in result["warnings"]
+        assert not result["adaptive"]
+    assert calls == [day, day]

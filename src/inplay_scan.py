@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from statistics import NormalDist
+from pathlib import Path
 
 import pandas as pd
 import requests
@@ -25,6 +26,35 @@ MAX_AGE = 35
 REFERENCE_NOTIONAL = 10
 PROBABILITY_HAIRCUT = 0.05
 SCORING_MARKETS = {"moneyline", "spreads", "totals"}
+
+
+class NBAHistoryUnavailable(ValueError):
+    """A date-wide gap, independent of the individual matchup."""
+
+
+def scan_issue(exc):
+    # Never forward arbitrary exception text, request URLs or local paths.
+    if isinstance(exc, requests.HTTPError) and exc.response is not None:
+        return f"HTTP {exc.response.status_code}"
+    if isinstance(exc, requests.Timeout):
+        return "Request timed out"
+    if isinstance(exc, requests.ConnectionError):
+        return "Connection failed"
+    if isinstance(exc, FileNotFoundError):
+        name = Path(exc.filename).name if exc.filename else ""
+        if re.fullmatch(r"nba_(?:games_updated|[0-9]{4}_[0-9]{2}_latest_raw)\.csv", name):
+            return f"Missing {name}"
+        return "Required file missing"
+    if isinstance(exc, ValueError):
+        known = {
+            "Upstream returned a cached live feed": "Cached response too old for live pricing",
+            "Unified NBA forecast is unavailable": "Matchup forecast unavailable",
+        }
+        if str(exc) in known:
+            return known[str(exc)]
+        if str(exc).startswith("NBA scoreboard omitted events for "):
+            return "Scoreboard missing events"
+    return type(exc).__name__
 
 
 def read_json(method, url, *, max_age=None, **kwargs):
@@ -110,7 +140,8 @@ def prior_models(day, season, historical_path, current_path, historical_version,
     current = fetch_current_season(season, current_path)
     previous = current.loc[pd.to_datetime(current.GAME_DATE) < pd.Timestamp(day)]
     if previous.empty or (day - pd.to_datetime(previous.GAME_DATE).max().date()).days > 3:
-        raise ValueError("Fresh completed NBA history is unavailable")
+        latest = "none" if previous.empty else pd.to_datetime(previous.GAME_DATE).max().date().isoformat()
+        raise NBAHistoryUnavailable(f"Completed results too old or missing for {day} (latest game: {latest})")
     completed = make_completed_games(clean_team_history(old, current, day))
     models, history, metrics = fit_line_models(completed, include_elo=True)
     return models, history, metrics, compute_elo(completed, season)
@@ -306,11 +337,17 @@ def scan_opportunities():
         warnings.append("In-play calibration is unavailable")
     coverage = {"games": 0, "live_games": 0, "open_markets": 0, "modeled_markets": 0, "priced_sides": 0}
 
+    missing_history = set()
+
     def fetch(label, function, arg, default):
         try:
             return function(arg)
         except (requests.RequestException, ValueError, KeyError, OSError, TypeError) as exc:
-            warnings.append(f"{label}: {type(exc).__name__}")
+            if isinstance(exc, NBAHistoryUnavailable):
+                missing_history.add(arg["day"])
+                warnings.append(f"NBA pregame inputs: {exc}")
+            else:
+                warnings.append(f"{label}: {scan_issue(exc)}")
             return default
 
     with ThreadPoolExecutor(max_workers=6) as pool:
@@ -337,7 +374,11 @@ def scan_opportunities():
             scan_games[game["slug"]]["open_markets"] = len(markets)
             if not any(m.get("sportsMarketType") in SCORING_MARKETS for m in markets):
                 continue
-            prior = fetch("NBA pregame inputs", game_prior, game, None)
+            # Avoid rereading a known stale season file for every game on this
+            # date. Retry on the next pass so a refreshed CSV is picked up.
+            if game["day"] in missing_history:
+                continue
+            prior = fetch(f"NBA pregame inputs ({game['away']} @ {game['home']})", game_prior, game, None)
             if prior is None:
                 continue
             if game["phase"] == "in" and calibration is None:

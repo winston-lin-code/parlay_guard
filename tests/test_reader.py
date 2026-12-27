@@ -311,3 +311,14 @@ def test_reader_activity_tracks_workers_without_wagers(client, monkeypatch):
     assert client.get(url).json()["NBA"]["state"] == "stale"
     state.shutdown()
     assert client.get(url).json()["NBA"]["state"] == "stopped"
+
+
+def test_scanner_warning_clears_on_next_pass(client, monkeypatch):
+    state = inplay_api.ScanState()
+    monkeypatch.setattr(inplay_api, "scanner", state)
+    state.reader_started = inplay_api.time.monotonic()
+    url = "/api/adaptive/reader/activity"
+    state.record_live_check("NBA", {"warnings": ["CLOB quotes: HTTP 429"]})
+    assert client.get(url).json()["NBA"]["warnings"] == ["CLOB quotes: HTTP 429"]
+    state.record_live_check("NBA", {"warnings": []})
+    assert "warnings" not in client.get(url).json()["NBA"]

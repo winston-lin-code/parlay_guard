@@ -137,6 +137,7 @@
         border-radius: 10px;
       }
       #checks small {
+        overflow-wrap: anywhere;
         display: block;
         color: var(--soft);
       }
@@ -755,11 +756,15 @@
               active: "Scanning",
               starting: "Starting",
               waiting: "Waiting for feed",
-              limited: "Feed warning",
+              limited: check.selections ? "Partial scan" : "Scan warning",
               stale: "Delayed",
               stopped: "Stopped",
               disabled: "Off",
             }[status];
+          const reason = box.children[2] || node(box, "small", "", "limited");
+          reason.textContent =
+            status === "limited" ? (check.warnings || []).join(" · ") : "";
+          reason.hidden = !reason.textContent;
           if (disabled) detail.textContent = "Entries disabled";
           else if (state === "stopped") detail.textContent = "Scanner offline";
           else if (age == null) detail.textContent = "No check yet";

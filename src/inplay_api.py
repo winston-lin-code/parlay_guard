@@ -96,6 +96,7 @@ class ScanState:
         self.stop = threading.Event()
         self.workers = []
         self.reader_checks = {}
+        self.reader_warnings = {}
         self.reader_started = None
         self.snapshot = {"updated_utc": None, "coverage": {}, "opportunities": [], "warnings": []}
         self.catalog = {"cataloged": 0, "open_order_books": 0, "status": "waiting"}
@@ -121,6 +122,7 @@ class ScanState:
         with self.lock:
             self.reader_started = time.monotonic()
             self.reader_checks.clear()
+            self.reader_warnings.clear()
         tasks = ((self.overview_loop,), (self.adaptive_settlement_loop,), (self.live_loop,), (self.catalog_loop,), (self.sports_loop,), (self.college_loop,),
                  (self.board_loop,), (self.score_loop,), (self.halftime_loop,), (self.pro_halftime_loop,),
                  (self.wcbb_loop,), (self.wcbb_settlement_loop,), (self.cs2_loop,),
@@ -202,6 +204,7 @@ class ScanState:
             state = "waiting"
         with self.lock:
             self.reader_checks[league] = (time.monotonic(), state, count)
+            self.reader_warnings[league] = list(dict.fromkeys(snapshot.get("warnings", [])))
 
     def live_activity(self):
         with self.lock:
@@ -218,6 +221,8 @@ class ScanState:
                 else:
                     state = "stale" if age >= 60 else check[1]
                 checks[league] = dict(state=state, age=age, selections=check[2] if check else 0)
+                if state == "limited":
+                    checks[league]["warnings"] = self.reader_warnings.get(league, [])
             return checks
 
     def live_loop(self):
