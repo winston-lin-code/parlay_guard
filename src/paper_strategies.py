@@ -195,14 +195,20 @@ def _day_stake(rows, now):
                if paper_ev.timestamp(r["opened_utc"]).astimezone(paper_ev.EASTERN).date() == date)
 
 
-def tick(snapshot, path=None, now=None):
+def tick(snapshot, path=None, now=None, *, exclude_reader=False):
     """Record each currently available distinct positive-EV pick once per strategy.
 
     Independent simulated wallets; one transaction atomically covers all strategies.
     No exchange clients or network calls. Data must already be fresh and modeled.
     """
     now = now or datetime.now(timezone.utc)
-    opportunities = sorted(paper_ev.candidates(snapshot, now),
+    candidates = paper_ev.candidates(snapshot, now)
+    if exclude_reader:
+        covered = {g["event"] for g in snapshot.get("sports", {}).get("games", [])
+                   if g.get("college") == "mbb" or g.get("pro") == "nfl"}
+        candidates = [r for r in candidates if r["event"] not in covered and
+                      r["league"].upper() not in ("NBA","NFL","WCBB","CBB","MBB","NCAAB","NCAAW","COLLEGE BASKETBALL")]
+    opportunities = sorted(candidates,
                            key=lambda r: (r["quote_utc"], r["key"]))
     inserted = 0
     with connect(path) as db:
@@ -349,3 +355,4 @@ def csv_export(path=None):
     writer.writeheader()
     writer.writerows(rows)
     return output.getvalue()
+

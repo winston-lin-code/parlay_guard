@@ -303,6 +303,51 @@ def paper_quote(book, slug, long, now):
     return None
 
 
+def adaptive_pair(game, event, market, sides, book, probability, period, stamp):
+    """Use both executable sides of the same verified US moneyline book."""
+    pair = {}
+    for key, is_long in sides.items():
+        team = game["teams"][key]
+        label = team.get("shortDisplayName") or team.get("displayName") or team["abbreviation"]
+        tradable = any(s.get("long") is is_long and s.get("tradable") is True
+                       for s in market["marketSides"])
+        quote = None
+        observed = utc(book.get("transactTime"))
+        if (tradable and book.get("marketSlug") == market["slug"] and observed
+                and book.get("state") == "MARKET_STATE_OPEN"
+                and -5 <= (stamp - observed).total_seconds() <= BOOK_MAX_AGE):
+            levels = []
+            for level in book.get("offers" if is_long else "bids") or []:
+                px = level.get("px") or {}
+                if px.get("currency") == "USD":
+                    price, qty = decimal(px["value"]), decimal(level["qty"])
+                    if CENT <= price <= ONE-CENT and qty > 0:
+                        levels.append((price if is_long else ONE-price, qty))
+            if levels:
+                ask = min(x for x, _ in levels)
+                fee = max(STANDARD_FEE, decimal(market.get("feeCoefficient") or STANDARD_FEE))
+                cost = ask + fee * ask * (ONE-ask)
+                depth = sum(qty for px, qty in levels if px == ask) * cost
+                quote = dict(ask=float(ask), price=float(cost), depth=float(depth), minimum=.01,
+                             quote_utc=observed.isoformat(), max_age=BOOK_MAX_AGE)
+        pair[key] = dict(side=label, bound=("margin", key, 0.), token=market["slug"]+":"+key,
+                         probability=float(probability if key=="home" else 1-probability), quote=quote)
+    rows = []
+    for key, item in pair.items():
+        q = item["quote"]
+        if not q:
+            continue
+        screened = max(0, item["probability"]-PROBABILITY_HAIRCUT)
+        rows.append(dict(**item, game_id=f"{game['league']}:{game['id']}",
+            market_id=market["slug"], event=event["slug"], league=game["league"],
+            sport="Football" if game["league"]=="NFL" else "Basketball",
+            title=f"{pair['away']['side']} @ {pair['home']['side']}", phase="live", score=game["scores"],
+            period=period, clock=game.get("clock_text",""), market="Full-game moneyline",
+            market_type="moneyline", detected=stamp.isoformat(), screened_probability=screened,
+            price=q["price"], ev=screened/q["price"]-1, opposite=pair["away" if key=="home" else "home"]))
+    return rows
+
+
 def price_game(game, live_wallet=None):
     probability = home_probability(game, datetime.now(timezone.utc))
     if probability is None or not 0 <= probability <= 1:
@@ -319,32 +364,10 @@ def price_game(game, live_wallet=None):
     long = sides[selected]
     side = next(side for side in market["marketSides"] if side["long"] is long)
     book = public(f"/v1/markets/{market['slug']}/book", fresh_book=True)["marketData"]
-    if game["league"] in ("NBA","CBB"):
-        # Public book and modeled probabilities only. Tickets never enter the lab.
-        stamp = datetime.now(timezone.utc)
-        pair = {}
-        for key, is_long in sides.items():
-            label = game["teams"][key]["shortDisplayName"]
-            tradable = any(s.get("long") is is_long and s.get("tradable") is True
-                           for s in market["marketSides"])
-            observed = paper_quote(book, market["slug"], is_long, stamp) if tradable else None
-            q = (dict(ask=observed["ask"],price=observed["cost"],depth=float(PAPER_STAKE),
-                      minimum=.01,quote_utc=observed["quote_utc"],max_age=BOOK_MAX_AGE)
-                 if observed else None)
-            pair[key] = dict(side=label,bound=("margin",key,0.),token=market["slug"]+":"+key,
-                             probability=probability if key=="home" else 1-probability,quote=q)
-        lab_rows = []
-        for key,item in pair.items():
-            q = item["quote"]
-            if not q: continue
-            screened = max(0,item["probability"]-PROBABILITY_HAIRCUT)
-            lab_rows.append(dict(**item,game_id=f"{game['league']}:{game['id']}",
-                market_id=market["slug"],event=event["slug"],sport="Basketball",league=game["league"],
-                title=f"{pair['away']['side']} @ {pair['home']['side']}",phase="live",score=game["scores"],
-                market="Full-game moneyline",market_type="moneyline",detected=stamp.isoformat(),
-                screened_probability=screened,price=q["price"],ev=screened/q["price"]-1,
-                opposite=pair["away" if key=="home" else "home"]))
-        game["_lab_rows"] = lab_rows
+    if game["league"] in ("NBA", "CBB", "NFL"):
+        period = {"Before halftime": "Q2", "After halftime": "Q3"}.get(game["checkpoint"], "HT")
+        game["_lab_rows"] = adaptive_pair(game, event, market, sides, book, probability, period,
+                                          datetime.now(timezone.utc))
     live = None
     if live_wallet is not None:
         from .us_live_models import kelly_candidate

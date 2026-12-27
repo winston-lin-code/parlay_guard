@@ -94,7 +94,7 @@ def display_team(team):
     return team.get("shortDisplayName") or team.get("displayName") or team["abbreviation"]
 
 
-def scan_game(game, listings, previous):
+def scan_game(game, listings, previous, *, adaptive=False):
     away, home = (game["teams"][key] for key in ("away", "home"))
     row = {"game_id": game["id"], "title": f"{display_team(away)} vs {display_team(home)}",
            "score": f"{away['abbreviation']} {game['scores']['away']} · {home['abbreviation']} {game['scores']['home']}",
@@ -125,6 +125,12 @@ def scan_game(game, listings, previous):
         row.update(side=display_team(game["teams"][selected]), probability=float(probability),
                    espn_probability=float(raw_probability), status="below_probability",
                    quote_utc=quoted.isoformat())
+        if adaptive:
+            home = probability if selected == "home" else ONE - probability
+            row["status"] = "pending_recheck"
+            opportunities = halftime_paper.adaptive_pair(
+                game, event, contract, assignments, book, home, row["checkpoint"], now())
+            return row, dict(game_id=game["id"], quote_utc=quoted.isoformat(), adaptive=opportunities)
         if probability <= MIN_PROBABILITY:
             return row, None
         long = assignments[selected]
@@ -236,7 +242,8 @@ def scoreboards(days):
     return events
 
 
-def scan(path):
+def scan(path, *, adaptive=False):
+    opportunities = []
     started = now().astimezone(halftime_paper.ET)
     day = started.date()
     days = (day - timedelta(days=1), day) if started.hour < 6 else (day,)
@@ -259,7 +266,7 @@ def scan(path):
         except halftime_paper.FEED_ERRORS:
             listings = {}
             warnings.append("Polymarket US listings unavailable.")
-        results = list(pool.map(lambda game: scan_game(game, listings.get(LEAGUE, []), previous), games.values()))
+        results = list(pool.map(lambda game: scan_game(game, listings.get(LEAGUE, []), {} if adaptive else previous, adaptive=adaptive), games.values()))
     candidates = [entry for _, entry in results if entry]
     verified = {}
     if candidates:
@@ -278,9 +285,15 @@ def scan(path):
                 or not 0 <= (recorded - utc(entry["quote_utc"])).total_seconds() <= BOOK_MAX_AGE):
             row["status"] = "state_changed"
             continue
+        if adaptive:
+            for candidate in entry["adaptive"]:
+                candidate["clock"] = current["clock_text"]
+                opportunities.append(candidate)
+            row["status"] = "adaptive_screened"
+            continue
         record_entry(path, {**entry, "recorded_at": recorded.isoformat()})
         row["status"] = "paper_entry_logged"
-    ledger = read_ledger(path) if candidates else ledger
-    return {"status": "feed_unavailable" if warnings else "ready", "updated_utc": now().isoformat(),
+    ledger = read_ledger(path) if candidates and not adaptive else ledger
+    return {"adaptive": opportunities, "status": "feed_unavailable" if warnings else "ready", "updated_utc": now().isoformat(),
             "games": [row for row, _ in results], "performance": performance(ledger),
             "entries": ledger[:25], "warnings": warnings}

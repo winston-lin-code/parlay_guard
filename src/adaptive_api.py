@@ -281,3 +281,25 @@ async def backtest(request: Request):
 
 
 router.include_router(api)
+
+
+@router.get("/live-reader", include_in_schema=False)
+def reader_page():
+    return HTMLResponse(
+        (Path(__file__).resolve().parents[1] / "static" / "reader.html").read_text(encoding="utf-8"),
+        headers={"Cache-Control":"no-store"},
+    )
+
+
+@router.get("/api/adaptive/reader", dependencies=[Depends(private)])
+@dashboard_read
+def reader_data(request: Request):
+    from . import reader
+
+    with lab.database(read_only=True) as db:
+        v,c = lab.settings(db)
+        try:
+            data = reader.query(db, request.query_params, v, c)
+        except (ValueError, OverflowError) as exc:
+            raise HTTPException(422,"Invalid reader filter or version") from exc
+    return JSONResponse(data, headers={"Cache-Control":"private, no-store"})

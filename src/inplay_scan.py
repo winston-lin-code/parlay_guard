@@ -380,7 +380,7 @@ def scan_opportunities():
         if (now - started).total_seconds() > MAX_AGE:
             warnings.append("Scan exceeded the quote and game-state freshness window")
             break
-        lab.extend(capture(game, market, sides, fees, books, now,
+        lab.extend(capture(confirmed if game["phase"] == "in" else game, market, sides, fees, books, now,
                            "live" if game["phase"] == "in" else "pregame", "NBA",
                            scan_games[game["slug"]]["title"], game["slug"], scan_games[game["slug"]]["score_text"]))
         for token, label, probability in sides:

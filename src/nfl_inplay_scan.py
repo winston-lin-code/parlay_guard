@@ -121,9 +121,10 @@ def scan_live(sports, sport, artifact, get_scoreboard, parse_clock, market_candi
                         period_text=verified["period_text"], clock_text=verified["clock_text"],
                         priced_sides=0, modeled_markets=len(picks), live_model=True)
             for market, sides, fees in picks:
-                if sport == "mbb":
-                    result.setdefault("adaptive", []).extend(capture(game, market, sides, fees, books, now,
-                            "live", "CBB", view["title"], view["event"], view["score_text"]))
+                if sport in ("mbb", "nfl"):
+                    result.setdefault("adaptive", []).extend(capture(verified, market, sides, fees, books, now,
+                            "live", "CBB" if sport == "mbb" else "NFL", view["title"],
+                            view.get("slug") or view["event"], view["score_text"]))
                 for token, label, probability in sides:
                     priced = priced_side(books.get(token, {}), probability, fees, now)
                     if not priced:

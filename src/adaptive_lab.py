@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import paper_ev
+from . import paper_ev, reader
 
 DEFAULT = dict(
     start=100.0,
@@ -23,6 +23,7 @@ DEFAULT = dict(
     paused=False,
     rules=[dict(action="reverse", side="under")],
     min_ev=0.0,
+    reader=reader.DEFAULTS,
 )
 FIELDS = {"sport", "league", "market_type", "side", "phase"}
 RANGES = {"probability", "price", "ev"}
@@ -33,6 +34,7 @@ def config(values):
     if set(values) - DEFAULT.keys():
         raise ValueError("Unknown setting")
     c = DEFAULT | values
+    reader.validate(c["reader"])
     for k in ("start", "stake", "game_cap", "daily_cap", "min_ev", "pause_drawdown"):
         x = c[k]
         if x is None and k in ("game_cap", "daily_cap", "pause_drawdown"):
@@ -97,7 +99,7 @@ def capture(
 ):
     """Capture modeled, two-outcome CLOB books before the legacy EV filter."""
     rows = []
-    if league not in ("NBA", "CBB") or len(sides) != 2:
+    if league not in reader.LEAGUES or len(sides) != 2:
         return rows
     quotes = []
     for index, (token, label, p) in enumerate(sides):
@@ -134,7 +136,12 @@ def capture(
         bound = constraint(market["question"], market["sportsMarketType"], label)
         if bound and bound[0] == "margin" and "home" in game:
             home, away = game["home"], game["away"]
-            if league == "CBB":
+            if league == "NFL":
+                from .pro_ev_scan import resolve_pro_team
+
+                selected = resolve_pro_team(label, home, away)
+                home, away = home["id"], away["id"]
+            elif league in ("CBB", "WCBB"):
                 from .college_sources import outcome_team
 
                 selected = outcome_team(label, home, away)
@@ -167,7 +174,10 @@ def capture(
                 event=event,
                 market_slug=market.get('slug'),
                 title=title,
-                sport="Basketball",
+                sport="Football" if league == "NFL" else "Basketball",
+                period=reader.period(league, game.get("period_text") or game.get("period")) if phase == "live" else "Pre",
+                clock=game.get("clock_text") or game.get("clock") or "",
+                half_payout_tie=league == "NFL" and market["sportsMarketType"] == "moneyline",
                 league=league,
                 phase=phase,
                 score=score,
@@ -209,7 +219,7 @@ def database(path=None, *, read_only=False):
             tables = {r[0] for r in db.execute(
                 "SELECT name FROM sqlite_master WHERE type='table'"
             )}
-            if {"settings", "observations", "positions"} <= tables and db.execute(
+            if {"settings", "observations", "positions", "reader_stats"} <= tables and db.execute(
                 "SELECT 1 FROM settings LIMIT 1"
             ).fetchone():
                 db.execute("PRAGMA query_only=ON")
@@ -228,6 +238,7 @@ def database(path=None, *, read_only=False):
         side TEXT, stake REAL, price REAL, opened TEXT, grade TEXT, settled TEXT, pnl REAL,
         UNIQUE(game_id,market_id,side));
         """)
+        db.executescript(reader.SCHEMA)
         db.execute("INSERT OR IGNORE INTO settings VALUES(1,?)", (json.dumps(DEFAULT),))
         db.commit()
         if read_only:
@@ -306,6 +317,9 @@ class Account:
         cash = self.equity - self.open
         proposed = self.equity * c["stake"]
         mode = action(c, r)
+        restriction = None
+        if r.get("reader"):
+            mode, restriction = reader.policy(c, r, mode)
         reverse = mode == "reverse"
         selected = (r.get("opposite") or {}) if reverse else r
         q = selected.get("quote") or {}
@@ -330,6 +344,8 @@ class Account:
             and 1 - self.equity / self.peak >= c["pause_drawdown"]
         ):
             reason = "paused"
+        elif restriction:
+            reason = restriction
         elif mode == "exclude" or r["ev"] <= c["min_ev"]:
             reason = "filter"
         elif not price or not side:
@@ -504,10 +520,14 @@ def ingest(rows, path=None, now=None):
                     ),
                 )
                 account.reserve(p)
+            if r.get("reader"):
+                reader.placed(db, cur.lastrowid, v, r, d)
+        if any(row.get("reader") for row in rows):
+            reader.touch(db)
 
 
 def record_snapshot(snapshot):
-    rows = snapshot.pop("adaptive", [])
+    rows = [r | {"reader": True} for r in snapshot.pop("adaptive", [])]
     try:
         ingest(rows)
     except (sqlite3.Error, OSError, ValueError, KeyError) as exc:
@@ -563,7 +583,9 @@ def grade_game(path, game_id, game, when):
             (game_id,),
         ).fetchall():
             r = json.loads(row["data"])
-            grade, _ = outcome(r, game)
+            tied = (r.get("half_payout_tie") and r["league"] == "NFL"
+                    and r["market_type"] == "moneyline" and game["home_score"] == game["away_score"])
+            grade = "half" if tied else outcome(r, game)[0]
             if grade is None:
                 continue
             if grade == "void":
@@ -577,7 +599,7 @@ def grade_game(path, game_id, game, when):
                 "SELECT * FROM positions WHERE id=?", (row["id"],)
             ).fetchone()
             if p:
-                result, _ = outcome(r | {"side": p["side"]}, game)
+                result = "half" if tied else outcome(r | {"side": p["side"]}, game)[0]
                 if result == "void":
                     result = "push"
                 if result:
@@ -585,6 +607,7 @@ def grade_game(path, game_id, game, when):
                         "UPDATE positions SET grade=?,settled=?,pnl=? WHERE id=?",
                         (result, when, payout(p, result), row["id"]),
                     )
+                    reader.settled(db, row["id"])
 
 
 def strategy_start(db, version, current):
@@ -709,3 +732,5 @@ def confirm_void(game_id, market_id, evidence, path=None):
             "UPDATE positions SET grade='void',settled=?,pnl=0 WHERE game_id=? AND market_id=? AND grade IS NULL",
             (now, *keys),
         )
+        for row in db.execute("SELECT id FROM positions WHERE game_id=? AND market_id=? AND grade='void'", keys).fetchall():
+            reader.settled(db, row["id"])

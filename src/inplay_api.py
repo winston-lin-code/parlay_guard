@@ -164,7 +164,7 @@ class ScanState:
         while not self.stop.is_set():
             started = time.monotonic()
             try:
-                paper_strategies.tick(self.read())
+                paper_strategies.tick(self.read(), exclude_reader=True)
             except (sqlite3.Error, OSError, ValueError, KeyError, TypeError) as exc:
                 try:
                     paper_strategies.status_error(f"{type(exc).__name__}: {exc}")
@@ -292,7 +292,8 @@ class ScanState:
         while not self.stop.is_set():
             started = time.monotonic()
             try:
-                value = wcbb_anytime.scan(ledger)
+                value = wcbb_anytime.scan(ledger, adaptive=True)
+                adaptive_lab.record_snapshot(value)
             except Exception as exc:
                 with self.lock:
                     value = {**self.wcbb, "status": "feed_unavailable", "updated_utc": None, "games": [],
@@ -500,7 +501,9 @@ scanner = ScanState()
 
 
 @router.get("/inplay", include_in_schema=False)
-def scanner_page():
+def scanner_page(request: Request):
+    if not request.query_params.get("phase") and not request.query_params.get("legacy"):
+        return FileResponse(ROOT / "static" / "reader.html", headers={"Cache-Control": "no-store"})
     return FileResponse(PAGE, headers={"Cache-Control": "no-store"})
 
 

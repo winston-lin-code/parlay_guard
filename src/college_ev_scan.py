@@ -169,9 +169,9 @@ def scan_college(sports):
     for state, game, market, sides, fees in to_price:
         if utc(game["start_utc"]) <= observed_now + timedelta(minutes=5):
             continue
-        if state.get("college") == "mbb":
+        if state.get("college") == "mbb" or state.get("pro") == "nfl":
             result.setdefault("adaptive", []).extend(capture(game, market, sides, fees, books, observed_now,
-                    "pregame", "CBB", state["title"], state["event"]))
+                    "pregame", "NFL" if state.get("pro") == "nfl" else "CBB", state["title"], state.get("slug") or state["event"]))
         for token, label, probability in sides:
             priced = priced_side(books.get(token, {}), probability, fees, observed_now)
             if priced is None:

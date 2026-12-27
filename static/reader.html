@@ -1,0 +1,792 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Live Reader · Parlay Guard</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        background: #090f19;
+        color: #f1f6ff;
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+        --line: #28364a;
+        --mint: #64e7c6;
+        --soft: #aebfd6;
+      }
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      body {
+        max-width: 1550px;
+        margin: auto;
+        padding: 0 4vw 5rem;
+      }
+      header,
+      nav,
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        flex-wrap: wrap;
+      }
+      header,
+      .row {
+        justify-content: space-between;
+      }
+      header {
+        border-bottom: 1px solid var(--line);
+        padding: 18px 0;
+      }
+      nav {
+        font-size: 14px;
+      }
+      a,
+      .up {
+        color: var(--mint);
+      }
+      a {
+        text-underline-offset: 4px;
+      }
+      .down,
+      #error {
+        color: #ff969f;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(30px, 4vw, 46px);
+        letter-spacing: -0.05em;
+      }
+      h2 {
+        font-size: 21px;
+        letter-spacing: -0.02em;
+      }
+      h3 {
+        font-size: 17px;
+      }
+      header strong {
+        font-size: 21px;
+        letter-spacing: -0.04em;
+      }
+      small,
+      p,
+      label {
+        color: var(--soft);
+        font-size: 14px;
+      }
+      small {
+        font-size: 13px;
+      }
+      button,
+      input,
+      select {
+        background: #162336;
+        color: inherit;
+        border: 1px solid #40546e;
+        border-radius: 9px;
+        padding: 9px 12px;
+        font: inherit;
+        max-width: 100%;
+      }
+      input,
+      select {
+        color: white;
+      }
+      button,
+      summary,
+      select {
+        cursor: pointer;
+      }
+      button:hover,
+      button:focus-visible {
+        border-color: var(--mint);
+      }
+      button[aria-pressed="true"],
+      .primary {
+        background: var(--mint);
+        color: #09251c;
+        font-weight: 650;
+      }
+      label {
+        display: grid;
+        gap: 5px;
+      }
+      main {
+        display: grid;
+        gap: 18px;
+        margin-top: 22px;
+      }
+      .tag {
+        background: #10332f;
+        color: var(--mint);
+        border-radius: 18px;
+        padding: 5px 12px;
+        font-size: 13px;
+      }
+      .grid,
+      .fields {
+        display: grid;
+        gap: 14px;
+        grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      }
+      .grid > div,
+      details,
+      article,
+      .box {
+        background: #101a29;
+        border: 1px solid var(--line);
+        border-radius: 15px;
+        padding: 18px;
+      }
+      .grid strong {
+        display: block;
+        font-size: clamp(22px, 2.4vw, 32px);
+        letter-spacing: -0.04em;
+      }
+      details[open] summary,
+      .fields {
+        margin-bottom: 16px;
+      }
+      summary {
+        font-weight: 650;
+      }
+      .scroll {
+        overflow: auto;
+        max-height: 58vh;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+      }
+      table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+        font-size: 14px;
+        text-align: right;
+        white-space: nowrap;
+      }
+      td,
+      th {
+        padding: 11px 13px;
+        border-bottom: 1px solid var(--line);
+        background: #101a29;
+      }
+      th {
+        background: #19283c;
+        color: #ccdaec;
+        position: sticky;
+        top: 0;
+        z-index: 2;
+      }
+      tr:hover td {
+        background: #1a293b;
+      }
+      tr > :first-child {
+        position: sticky;
+        left: 0;
+        text-align: left;
+        z-index: 1;
+      }
+      thead tr > :first-child {
+        z-index: 3;
+      }
+      tbody tr > :first-child {
+        font-weight: 600;
+      }
+      .league {
+        color: #91bafa;
+        margin-right: 10px;
+        font-size: 12px;
+      }
+      #feed {
+        display: grid;
+        gap: 12px;
+        grid-template-columns: repeat(auto-fit, minmax(min(385px, 100%), 1fr));
+      }
+      article {
+        display: grid;
+        gap: 9px;
+        overflow-wrap: anywhere;
+      }
+      article .row {
+        border-top: 1px solid var(--line);
+        padding-top: 8px;
+      }
+      #settings fieldset {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        margin: 12px 0;
+      }
+      legend {
+        color: var(--mint);
+        font-weight: bold;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 660px) {
+        .grid,
+        .fields {
+          grid-template-columns: 1fr 1fr;
+          gap: 10px;
+        }
+        .grid > div,
+        details,
+        article {
+          padding: 12px;
+        }
+        input,
+        select {
+          font-size: 16px;
+          width: 100%;
+          padding: 9px 5px;
+        }
+        td,
+        th {
+          padding: 10px 8px;
+        }
+        tr > :first-child {
+          white-space: normal;
+          min-width: 138px;
+          max-width: 155px;
+        }
+        .league {
+          display: block;
+        }
+        nav {
+          gap: 10px;
+        }
+        .row {
+          gap: 10px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>Parlay Guard</strong>
+      <nav>
+        <a href="/adaptive-lab">Strategy Lab</a
+        ><a href="/inplay?legacy=1">Scanner &amp; WCBB history</a
+        ><a href="/paper-ev">Legacy accounts</a>
+      </nav>
+    </header>
+    <main>
+      <div class="row">
+        <div>
+          <h1>Live Reader</h1>
+          <span class="tag">Adaptive · Paper only</span>
+        </div>
+        <div>
+          <p id="stamp" role="status">Checking saved results…</p>
+          <small id="scan"></small>
+        </div>
+        <button id="refresh">Refresh</button>
+      </div>
+      <p id="error" role="alert"></p>
+      <form id="unlock" hidden>
+        <label>Paper access key<input type="password" id="key" /></label
+        ><button>Open reader</button>
+      </form>
+      <div class="row">
+        <label
+          >Strategy version<select id="version">
+            <option value="">Current</option>
+          </select></label
+        >
+        <p id="policy"></p>
+      </div>
+      <details>
+        <summary>League settings &amp; stake limits</summary>
+        <p>
+          Editing the current adaptive account. Exclusions and minimum EV in
+          Strategy Lab still apply. Reader actions control reversals
+          independently. All reversals are experimental.
+        </p>
+        <form id="settings">
+          <div id="capital" class="fields"></div>
+          <div id="leagues"></div>
+          <button class="primary">Save as new version</button
+          ><small id="saved"></small>
+        </form>
+      </details>
+      <details>
+        <summary>Filter performance and wagers</summary>
+        <form id="filters">
+          <div class="fields" id="criteria"></div>
+          <p>
+            Probability and screened EV use the original selection. Entry price
+            uses the executed side. Dates use Eastern time. Settlement status
+            applies to wagers only.
+          </p>
+          <button class="primary">Apply filters</button>
+          <button type="button" id="clear">Clear filters</button>
+        </form>
+      </details>
+      <div class="grid" id="cards"></div>
+      <div class="row">
+        <h2>League &amp; wager type</h2>
+        <nav>
+          <label
+            >Sort by<select id="sort">
+              <option value="total">Sample size</option>
+              <option value="roi">ROI</option>
+              <option value="win_rate">Win rate</option>
+              <option value="profit">Net profit</option>
+            </select></label
+          ><button id="direction">Descending</button>
+        </nav>
+      </div>
+      <div class="scroll" tabindex="0">
+        <table>
+          <thead id="head"></thead>
+          <tbody id="body"></tbody>
+        </table>
+      </div>
+      <p>
+        Win rate uses wins and losses only. ROI includes all settled stakes,
+        including refunded pushes and voids. Drawdown is the largest
+        peak-to-trough decline in realized profit for that group. Small samples
+        are exploratory.
+      </p>
+      <div class="row">
+        <h2>Activity</h2>
+        <nav>
+          <button id="bets" aria-pressed="true">Paper wagers</button
+          ><button id="reject" aria-pressed="false">Rejections</button>
+        </nav>
+      </div>
+      <div id="feed"></div>
+      <nav>
+        <button id="newest" hidden>Newest</button
+        ><button id="older" hidden>Older</button>
+      </nav>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      function node(parent, tag, text, cls = "") {
+        const n = document.createElement(tag);
+        if (text != null) n.textContent = text;
+        n.className = cls;
+        parent.append(n);
+        return n;
+      }
+      const usd = (n) =>
+          n == null
+            ? "N/A"
+            : n.toLocaleString("en-US", { style: "currency", currency: "USD" }),
+        pct = (n) => (n == null ? "N/A" : (100 * n).toFixed(1) + "%"),
+        price = (n) => (n == null ? "N/A" : n.toFixed(3)),
+        tone = (n) => (n > 0 ? "up" : n < 0 ? "down" : ""),
+        stamp = (s) =>
+          new Date(s).toLocaleString("en-US", {
+            timeZone: "America/New_York",
+            timeZoneName: "short",
+          });
+      function input(parent, name, label, type, value) {
+        const l = node(parent, "label", label),
+          n = node(l, Array.isArray(type) ? "select" : "input");
+        n.name = name;
+        if (Array.isArray(type)) {
+          for (const opt of type) {
+            const o = node(n, "option", opt || "All");
+            o.value = opt;
+          }
+        } else {
+          n.type = type;
+          if (type === "number") n.step = "any";
+        }
+        n.value = value ?? "";
+        return n;
+      }
+      const labels = ["NBA", "CBB", "WCBB", "NFL"];
+      for (const [k, l, t] of [
+        ["sport", "Sport", ["", "Basketball", "Football"]],
+        ["league", "League", ["", ...labels]],
+        [
+          "market",
+          "Original market",
+          ["", "Moneyline", "Spread", "Over", "Under"],
+        ],
+        ["source", "Selection", ["", "natural", "reversed"]],
+        ["phase", "Phase", ["", "pregame", "live"]],
+        [
+          "period",
+          "Period",
+          [
+            "",
+            "Pre",
+            "H1",
+            "H2",
+            "Q1",
+            "Q2",
+            "Q3",
+            "Q4",
+            "OT",
+            "HT",
+            "Unknown",
+          ],
+        ],
+        [
+          "status",
+          "Settlement",
+          ["", "pending", "win", "loss", "push", "void", "half"],
+        ],
+      ])
+        input($("criteria"), k, l, t);
+      for (const [k, l] of [
+        ["probability", "Model probability %"],
+        ["ev", "Screened EV %"],
+        ["price", "Price ($)"],
+        ["day", "Placed (ET)"],
+      ]) {
+        for (const suffix of ["min", "max"])
+          input(
+            $("criteria"),
+            k + "_" + suffix,
+            l + " " + suffix,
+            k === "day" ? "date" : "number",
+          );
+      }
+      let last,
+        auth = "",
+        before = "",
+        feed = "wagers",
+        sortDir = -1,
+        filter = {},
+        seq = 0,
+        editingVersion,
+        busy = false;
+      const columns = {
+        total: "Wagers",
+        pending: "Pending",
+        settled: "Settled",
+        wins: "W",
+        losses: "L",
+        pushes: "Push",
+        voids: "Void",
+        half: "Half payout",
+        win_rate: "Win rate",
+        roi: "ROI",
+        profit: "Net profit",
+        staked: "Staked",
+        avg_price: "Avg price",
+        streak: "Loss streak",
+        drawdown: "Max drawdown",
+      };
+      const header = node($("head"), "tr");
+      for (const label of ["League / type", ...Object.values(columns)])
+        node(header, "th", label);
+      function renderStats() {
+        if (!last) return;
+        const key = $("sort").value,
+          rows = last.stats
+            .slice()
+            .sort((a, b) =>
+              a[key] == null
+                ? Number(b[key] != null)
+                : b[key] == null
+                  ? -1
+                  : sortDir * (a[key] - b[key]),
+            );
+        $("body").replaceChildren();
+        for (const r of rows) {
+          const tr = node($("body"), "tr"),
+            td = node(tr, "td");
+          node(td, "span", r.league, "league");
+          td.append(r.category);
+          for (const k of Object.keys(columns)) {
+            const val = r[k],
+              format = {
+                win_rate: pct,
+                roi: pct,
+                profit: usd,
+                staked: usd,
+                avg_price: price,
+                drawdown: usd,
+              }[k];
+            node(
+              tr,
+              "td",
+              format ? format(val) : (val ?? "N/A"),
+              ["profit", "roi"].includes(k) ? tone(val) : "",
+            );
+          }
+        }
+        const sum = (k) => rows.reduce((a, r) => a + (r[k] ?? 0), 0),
+          decided = sum("wins") + sum("losses");
+        $("cards").replaceChildren();
+        for (const [name, val] of [
+          ["Wagers", sum("total")],
+          ["Pending", sum("pending")],
+          ["Net profit", usd(sum("settled") ? sum("profit") : null)],
+          ["Win rate", pct(decided ? sum("wins") / decided : null)],
+          ["Staked", usd(sum("staked"))],
+        ]) {
+          const box = node($("cards"), "div");
+          node(box, "small", name);
+          node(
+            box,
+            "strong",
+            val,
+            name === "Net profit" ? tone(sum("profit")) : "",
+          );
+        }
+      }
+      function renderFeed() {
+        $("feed").replaceChildren();
+        if (!last.feed.length)
+          node(
+            $("feed"),
+            "p",
+            feed === "rejected" && filter.status
+              ? "Clear settlement status to see rejections."
+              : "No matching records for this version.",
+          );
+        for (const p of last.feed) {
+          const a = node($("feed"), "article");
+          node(
+            a,
+            "small",
+            [p.league, "v" + p.version, stamp(p.placed), p.period, p.clock]
+              .filter(Boolean)
+              .join(" · "),
+          );
+          node(a, "h3", p.title);
+          node(a, "p", p.market);
+          node(
+            a,
+            "strong",
+            p.original +
+              " → " +
+              (p.selection || "Unavailable") +
+              " · " +
+              p.rule,
+            p.rule.includes("reversal") ? "up" : "",
+          );
+          node(
+            a,
+            "small",
+            "Original probability " + pct(p.probability) + " · EV " + pct(p.ev),
+          );
+          node(
+            a,
+            "small",
+            "Selected probability " +
+              pct(p.selected_probability) +
+              " · EV " +
+              pct(p.selected_ev),
+          );
+          const r = node(a, "div", null, "row");
+          if (p.reason)
+            node(r, "b", "Rejected · " + p.reason.replaceAll("_", " "), "down");
+          else {
+            node(r, "span", usd(p.stake) + " at $" + price(p.entry));
+            node(r, "b", p.status + " · " + usd(p.pnl), tone(p.pnl));
+          }
+          if (p.url) {
+            const link = node(a, "a", "View on Polymarket");
+            link.href = p.url;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+          }
+        }
+        $("older").hidden = !last.more;
+        $("newest").hidden = !before;
+      }
+      function configure() {
+        const c = last.settings;
+        $("policy").textContent =
+          "Viewing v" +
+          last.version +
+          " · " +
+          (last.version === last.latest
+            ? "Current strategy"
+            : "Archived strategy") +
+          (c.paused ? " · Account paused" : "");
+        if (editingVersion === last.latest) return;
+        editingVersion = last.latest;
+        $("capital").replaceChildren();
+        $("leagues").replaceChildren();
+        for (const [k, t] of [
+          ["start", "Starting balance ($)"],
+          ["stake", "Stake %"],
+          ["game_cap", "Game cap %"],
+          ["daily_cap", "Daily cap % · blank for none"],
+        ]) {
+          input(
+            $("capital"),
+            k,
+            t,
+            "number",
+            c[k] == null ? "" : k === "start" ? c[k] : +(c[k] * 100).toFixed(6),
+          );
+        }
+        for (const league of labels) {
+          const group = node($("leagues"), "fieldset", null, "fields");
+          node(group, "legend", league);
+          for (const [k, v] of Object.entries(c.reader[league])) {
+            input(
+              group,
+              league + k,
+              {
+                enabled: "Enabled",
+                first_half: "First half only",
+                pregame: "Allow pregame",
+              }[k] || k,
+              typeof v === "boolean"
+                ? ["Yes", "No"]
+                : ["enable", "exclude", "reverse"],
+              typeof v === "boolean" ? (v ? "Yes" : "No") : v,
+            );
+          }
+        }
+      }
+      async function request(path, body) {
+        const r = await fetch("/api/adaptive/" + path, {
+          method: body ? "POST" : "GET",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json", "x-paper-key": auth },
+          body: body ? JSON.stringify(body) : undefined,
+          signal: AbortSignal.timeout(12000),
+        });
+        if (!r.ok) {
+          if ([401, 403].includes(r.status)) $("unlock").hidden = false;
+          throw Error(
+            (await r.json().catch(() => ({}))).detail ||
+              "Request failed " + r.status,
+          );
+        }
+        return r.json();
+      }
+      async function refresh(poll = false) {
+        if (poll && (busy || before || document.hidden || !$("unlock").hidden))
+          return;
+        const id = ++seq;
+        busy = true;
+        const args = new URLSearchParams({
+          ...filter,
+          version: $("version").value,
+          feed,
+          before,
+        });
+        if (poll && last && !$("error").textContent)
+          args.set("since", last.revision);
+        try {
+          const data = await request("reader?" + args);
+          if (id !== seq) return;
+          $("stamp").textContent = "Updated " + stamp(Date.now());
+          $("error").textContent = "";
+          $("unlock").hidden = true;
+          if (data.unchanged) return;
+          last = data;
+          $("scan").textContent = data.updated
+            ? "Last recorded activity " + stamp(data.updated)
+            : "Waiting for the first adaptive observation";
+          const selected = $("version").value;
+          $("version").replaceChildren(
+            new Option("Current · v" + data.latest, ""),
+          );
+          data.versions.forEach((v) =>
+            $("version").add(new Option("v" + v, v)),
+          );
+          $("version").value = selected;
+          configure();
+          renderStats();
+          renderFeed();
+        } catch (e) {
+          if (id === seq) $("error").textContent = e.message;
+        } finally {
+          if (id === seq) busy = false;
+        }
+      }
+      $("settings").onsubmit = async (e) => {
+        e.preventDefault();
+        if (!last) return;
+        const c = structuredClone(last.settings),
+          values = new FormData(e.target);
+        for (const k of ["start", "stake", "game_cap", "daily_cap"])
+          c[k] =
+            values.get(k) === ""
+              ? null
+              : Number(values.get(k)) / (k === "start" ? 1 : 100);
+        for (const l of labels)
+          for (const [k, v] of Object.entries(c.reader[l]))
+            c.reader[l][k] =
+              typeof v === "boolean"
+                ? values.get(l + k) === "Yes"
+                : values.get(l + k);
+        try {
+          await request("settings", { ...c, expected_version: editingVersion });
+          $("version").value = "";
+          before = "";
+          $("saved").textContent = " Saved";
+          await refresh();
+        } catch (e) {
+          $("error").textContent = e.message;
+        }
+      };
+      $("unlock").onsubmit = (e) => {
+        e.preventDefault();
+        auth = $("key").value;
+        $("key").value = "";
+        refresh();
+      };
+      $("refresh").onclick = () => refresh();
+      $("sort").onchange = renderStats;
+      $("direction").onclick = () => {
+        sortDir *= -1;
+        $("direction").textContent = sortDir === 1 ? "Ascending" : "Descending";
+        renderStats();
+      };
+      $("filters").onsubmit = (e) => {
+        e.preventDefault();
+        filter = {};
+        for (const [k, v] of new FormData(e.target))
+          if (v !== "")
+            filter[k] = /^(ev|probability)_/.test(k) ? Number(v) / 100 : v;
+        before = "";
+        refresh();
+      };
+      $("clear").onclick = () => {
+        $("filters").reset();
+        filter = {};
+        before = "";
+        refresh();
+      };
+      $("version").onchange = () => {
+        before = "";
+        refresh();
+      };
+      $("older").onclick = () => {
+        before = last.feed.at(-1).id;
+        refresh();
+      };
+      $("newest").onclick = () => {
+        before = "";
+        refresh();
+      };
+      for (const [id, value] of [
+        ["bets", "wagers"],
+        ["reject", "rejected"],
+      ])
+        $(id).onclick = () => {
+          feed = value;
+          before = "";
+          $("bets").setAttribute("aria-pressed", feed === "wagers");
+          $("reject").setAttribute("aria-pressed", feed === "rejected");
+          refresh();
+        };
+      refresh();
+      setInterval(() => refresh(true), 15000);
+    </script>
+  </body>
+</html>
