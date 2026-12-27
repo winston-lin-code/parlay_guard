@@ -515,13 +515,18 @@ def run(client, live, required_profile=None):
 
 
 def watch(store, exchange, approved, cursor, armed_at, live, beat):
+    next_report = time.monotonic()
+    checks = reviewed = 0
     while True:
         beat()
-        for signal in new_signals(cursor, approved):
+        signals = new_signals(cursor, approved)
+        checks += 1
+        for signal in signals:
             cursor, r, d = signal
             if utc(r["detected"]) < armed_at:
                 continue
             beat()
+            reviewed += 1
             try:
                 status, q = execute(store, exchange, signal, approved, live, current)
                 print(
@@ -541,6 +546,13 @@ def watch(store, exchange, approved, cursor, armed_at, live, beat):
                 print(cursor, "Skipped", str(exc), flush=True)
             except us.WagerError as exc:
                 print(cursor, "US quote skipped", str(exc), flush=True)
+        if live and time.monotonic() >= next_report:
+            print(
+                f"{now():%H:%M:%S %Z} · REAL MONEY v{approved[0]} · Watching for new reader acceptances "
+                f"· {checks} checks · {reviewed} signals reviewed this session",
+                flush=True,
+            )
+            next_report = time.monotonic() + 30
         time.sleep(1)
 
 

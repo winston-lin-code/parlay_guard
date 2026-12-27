@@ -451,3 +451,35 @@ def test_usd_count_diagnostic(count):
     exchange.account.balances.return_value = {"balances": [{"currency": "USD"}] * count}
     with pytest.raises(ex.Halt, match=f"received {count}"):
         ex.wallet(exchange)
+
+
+def test_heartbeat_expires_and_recovers(session):
+    import json
+    from src.inplay_api import reader_activity
+
+    path = lab.database_path().with_name("adaptive_us_orders.sqlite3")
+    with ex.closing(ex.ledger(path)) as store:
+        with ex.ownership(store, 2, True) as beat:
+            with store:
+                store.execute("UPDATE live_session SET beat=beat-35")
+            data = json.loads(reader_activity().body)
+            assert data["executor"]["age"] >= 35
+            assert "unknown" in data["execution"]
+            beat()
+            assert json.loads(reader_activity().body)["executor"]["age"] < 30
+        assert "executor" not in json.loads(reader_activity().body)
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_idle_watch_reports_live_only(session, monkeypatch, capsys, live):
+    clock = Mock(monotonic=Mock(side_effect=[0, 0, 0, 10, 30, 30]),
+                 sleep=Mock(side_effect=[None, None, KeyboardInterrupt]))
+    monkeypatch.setattr(ex, "time", clock)
+    monkeypatch.setattr(ex, "new_signals", Mock(return_value=[]))
+    with pytest.raises(KeyboardInterrupt):
+        ex.watch(session.store, session.exchange, session.approved, 0, NOW, live, Mock())
+    output = capsys.readouterr().out
+    assert output.count("REAL MONEY v2") == (2 if live else 0)
+    if live:
+        assert "3 checks · 0 signals reviewed" in output
+    session.exchange.orders.create.assert_not_called()

@@ -52,6 +52,19 @@
       a {
         text-underline-offset: 4px;
       }
+      #execution.up::before {
+        content: "";
+        display: inline-block;
+        width: 9px;
+        height: 9px;
+        margin-right: 8px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        #execution.up::before { animation: heartbeat 2s ease-in-out infinite; }
+      }
+      @keyframes heartbeat { 50% { opacity: .45; } }
       .down,
       #error {
         color: #ff969f;
@@ -344,6 +357,7 @@
           <strong>Polymarket US · Real money</strong>
           <strong id="execution" role="status">Checking executor…</strong>
         </div>
+        <p id="heartbeat"></p>
         <p id="realOrders"></p>
         <small>Local executor records only. Scanner activity and paper wagers below do not confirm real orders.</small>
       </section>
@@ -779,7 +793,25 @@
       let activity = null,
         received = 0,
         polling = false;
+      function drawExecutor(elapsed) {
+        const status = $("execution"), hb = activity?.executor;
+        const age = hb?.age == null ? null : hb.age + elapsed;
+        const fresh = age !== null && age < 30;
+        let message = activity?.execution || "Executor status unavailable";
+        if (hb) {
+          message = (fresh ? "Watching for new wagers" : "Heartbeat stale · status unknown") +
+            " · v" + hb.version;
+          if (hb.unconfirmed) message += " · Real order unconfirmed · check Polymarket US";
+        } else if (elapsed >= 30) {
+          message = "Executor status unavailable · refresh needed";
+        }
+        if (status.textContent !== message) status.textContent = message;
+        status.className = fresh && !hb.unconfirmed ? "up" : "down";
+        $("heartbeat").textContent = age === null ? "" :
+          "Last executor heartbeat " + age + "s ago · Only new reader acceptances are eligible";
+      }
       function drawChecks() {
+        drawExecutor(Math.floor((performance.now() - received) / 1000));
         const grid = $("checks"),
           signal = $("signal");
         if (!activity) {
@@ -858,7 +890,6 @@
         polling = true;
         try {
           activity = await request("reader/activity");
-          $("execution").textContent = activity.execution || "Execution status unavailable";
           const orders = activity.v2_orders;
           $("realOrders").textContent = orders
             ? `V2 · ${orders.attempts} recorded attempts · ${orders.filled} confirmed fills`
@@ -866,7 +897,6 @@
           received = performance.now();
         } catch {
           activity = null;
-          $("execution").textContent = "Execution status unavailable";
           $("realOrders").textContent = "";
         } finally {
           polling = false;
@@ -1009,7 +1039,7 @@
         $("settings").closest("details").open = true;
       refresh();
       checkActivity();
-      setInterval(checkActivity, 10000);
+      setInterval(checkActivity, 5000);
       setInterval(() => {
         if (activity && !document.hidden) drawChecks();
       }, 1000);

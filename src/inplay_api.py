@@ -568,7 +568,10 @@ def reader_activity():
                 ).fetchone()
                 data["v2_orders"] = {"attempts": attempts, "filled": filled}
                 if session:
-                    data["execution"] = ("Live automation active" if 0 <= time.time()-session[1] < 30
+                    age = time.time() - session[1]
+                    data["executor"] = {"version": session[0], "age": int(age) if age >= 0 else None,
+                                        "unconfirmed": bool(unresolved)}
+                    data["execution"] = ("Live automation active" if 0 <= age < 30
                                          else "Live status unknown") + f" · v{session[0]}"
                 if unresolved:
                     data["execution"] += " · Real order unconfirmed · check Polymarket US"
