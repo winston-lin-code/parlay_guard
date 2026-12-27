@@ -1490,8 +1490,14 @@
           const l = el("label", "Ordered rules (JSON)"),
             rules = el("textarea", null, l);
           rules.value = JSON.stringify(c.rules, null, 2);
+          if (c.profile==="all_percent_5") {
+            for(const k of ["stake","min_ev","daily_cap"]) inputs[k].readOnly=true;
+            rules.readOnly=true;
+            el("p","Legacy All +EV uses 5% of current equity, no daily limit and 20% maximum open exposure. Change profiles in Live Reader to customize selection rules.");
+          }
           const builder = el("details"),
             summary = el("summary", "Add a selection rule", builder);
+          builder.hidden=c.profile==="all_percent_5";
           const controls = el("div", null, builder);
           controls.className = "tools";
           const selectors = {};

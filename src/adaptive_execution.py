@@ -13,6 +13,7 @@ import time
 
 from . import adaptive_lab as lab, halftime_paper as feed, reader, us_wager as us
 from .inplay_scan import utc
+from .paper_strategies import OPEN_LIMIT
 from .run_research import live_client
 from .us_wager import decimal as D
 
@@ -54,7 +55,7 @@ def settings(db):
     return version, cfg
 
 
-def wallet(exchange, event=None):
+def wallet(exchange, event=None, *, store=None):
     (usd,) = (
         b for b in exchange.account.balances()["balances"] if b["currency"] == "USD"
     )
@@ -62,21 +63,50 @@ def wallet(exchange, event=None):
     require(
         cash > 0 and D(usd["openOrders"]) == 0, "No cash or outstanding exchange orders"
     )
-    if event:
+    exposure = D(0)
+    if event or store is not None:
         require(exchange.orders.list()["orders"] == [], "Open exchange orders")
         page = exchange.portfolio.positions({"limit": 100})
         require(
             not page.get("nextCursor") and page.get("eof") is True,
             "Incomplete portfolio",
         )
-        for pos in page["positions"].values():
+        tracked = {}
+        if store is not None:
+            tracked = {
+                json.loads(raw)["marketSlug"]: (slug, D(max_cost))
+                for raw, slug, max_cost in store.execute(
+                    "SELECT payload,event,budget FROM attempts WHERE state='ORDER_STATE_FILLED'"
+                )
+            }
+        for market, pos in page["positions"].items():
             if D(pos.get("netPositionDecimal") or pos["netPosition"]):
                 slug = (pos.get("marketMetadata") or {}).get("eventSlug")
                 require(
                     slug and slug != event,
                     "Existing game exposure or unidentified position",
                 )
-    return cash
+                if store is not None:
+                    key = pos["marketMetadata"].get("slug") or market
+                    if key in tracked:
+                        source, maximum = tracked[key]
+                        cost = pos["cost"]
+                        require(
+                            source == slug and cost["currency"] == "USD",
+                            "Unverified position cost",
+                        )
+                        amount = abs(D(cost["value"]))
+                        require(
+                            0 < amount <= maximum,
+                            "Position cost exceeds confirmed order budget",
+                        )
+                        exposure += amount
+                    else:
+                        require(
+                            not any(source == slug for source, _ in tracked.values()),
+                            "Unverified game position",
+                        )
+    return cash, exposure
 
 
 def verify_score(r, tip):
@@ -270,8 +300,13 @@ def reconcile(store, exchange):
         print(game, state, flush=True)
 
 
-def budget(store, cfg, cash):
-    cap = min(cash * D(cfg["stake"]), cash * D(cfg["game_cap"]), cash)
+def budget(store, cfg, funds):
+    cash, exposure = funds
+    equity = cash + exposure
+    cap = min(equity * D(cfg["stake"]), equity * D(cfg["game_cap"]), cash)
+    if cfg.get("profile") == "all_percent_5":
+        cap = min(cap, max(D(0), equity * D(OPEN_LIMIT) - exposure))
+    cap = cap.quantize(us.CENT, rounding=ROUND_FLOOR)
     if cfg["daily_cap"] is not None:
         used = sum(
             D(a)
@@ -307,8 +342,9 @@ def execute(store, exchange, signal, approved, live, check):
         "SELECT 1 FROM attempts WHERE game=? OR event=?", (r["game_id"], r["event"])
     ).fetchone():
         raise Skip("Game already attempted")
-    cash = wallet(exchange, r["event"])
-    body, quote, contract, long = order_for(r, d, cfg, budget(store, cfg, cash))
+    ledger_view = store if cfg.get("profile") == "all_percent_5" else None
+    funds = wallet(exchange, r["event"], store=ledger_view)
+    body, quote, contract, long = order_for(r, d, cfg, budget(store, cfg, funds))
     check_preview(exchange, body)
     fixture = verify_score(r, utc(r["start_utc"]))
     if r["market_type"] in ("moneyline", "spreads"):
@@ -317,7 +353,7 @@ def execute(store, exchange, signal, approved, live, check):
             mapping and mapping.get(d["bound"][1]) is long, "Team orientation mismatch"
         )
     cost = D(quote["total_estimate"])
-    latest = wallet(exchange, r["event"])
+    latest = wallet(exchange, r["event"], store=ledger_view)
     with store:
         store.execute("BEGIN IMMEDIATE")
         if store.execute(
@@ -404,25 +440,38 @@ def new_signals(after, approved):
         ]
 
 
-def run(client, live):
+def run(client, live, required_profile=None):
     with closing(read_lab()) as db:
         approved = settings(db)
+    if required_profile and approved[1]["profile"] != required_profile:
+        raise Halt("Wrong strategy. Save the requested profile in Live Reader first.")
     print("Adaptive version", approved[0], json.dumps(approved[1], indent=2))
     path = lab.database_path().with_name("adaptive_us_orders.sqlite3")
     with closing(ledger(path)) as store, client() as exchange:
         if live:
             reconcile(store, exchange)
-        cash = wallet(exchange)
+        funds = wallet(
+            exchange,
+            store=store if approved[1].get("profile") == "all_percent_5" else None,
+        )
         print(
             "Available USD",
-            cash,
+            funds[0],
+            "· sizing equity",
+            sum(funds),
             "· first order budget up to",
-            budget(store, approved[1], cash),
+            budget(store, approved[1], funds),
         )
         if live:
             print(
-                "REAL MONEY. Automatic orders, including enabled experimental reversals even with negative selected EV. All available buying power can be lost. One attempt per game. Ctrl+C stops future orders."
+                "REAL MONEY. Automatic orders. All available buying power can be lost. One attempt per game. Ctrl+C stops future orders."
             )
+            if approved[1]["profile"] == "all_percent_5":
+                print(
+                    "Legacy All +EV · 5% equity · 20% open cap · NO DAILY LIMIT · original selections only"
+                )
+            else:
+                print("Enabled experimental reversals may have negative selected EV.")
             phrase = f"LIVE USD V{approved[0]}"
             if (
                 not sys.stdin.isatty()
@@ -484,11 +533,16 @@ def main():
         action="store_true",
         help="Require local session confirmation before automatic real orders",
     )
+    parser.add_argument(
+        "--require-profile",
+        choices=("adaptive", "all_percent_5"),
+        help="Refuse to start if the saved reader profile differs",
+    )
     args = parser.parse_args()
     if args.env_file.resolve().is_relative_to(Path(__file__).resolve().parents[1]):
         parser.error("Store credentials outside this project")
     try:
-        run(live_client(args.env_file), args.live)
+        run(live_client(args.env_file), args.live, args.require_profile)
     except KeyboardInterrupt:
         print("Stopped. Check any submitted or unresolved orders at the exchange.")
     except (Halt, Skip) as exc:

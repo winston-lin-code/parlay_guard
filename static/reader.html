@@ -363,11 +363,26 @@
       <details>
         <summary>League settings &amp; stake limits</summary>
         <p>
-          Editing the current adaptive account. Exclusions and minimum EV in
-          Strategy Lab still apply. Reader actions control reversals
-          independently. All reversals are experimental.
+          Editing the current account. Custom rules use the Lab exclusions and
+          minimum EV. Reversals are experimental.
         </p>
         <form id="settings">
+          <label
+            >Strategy profile
+            <select id="sizing" name="profile">
+              <option value="adaptive">Adaptive · custom rules</option>
+              <option value="all_percent_5">
+                Legacy All +EV · 5% bankroll
+              </option>
+            </select>
+          </label>
+          <p id="legacy-note" hidden>
+            Uses 5% of current equity at cost, with 20% maximum open exposure.
+            Saving clears Lab selection rules and enables every original side
+            with positive screened EV. Your league, phase and game limits still
+            apply. No daily limit. A running executor stops when you save a new
+            version.
+          </p>
           <div id="capital" class="fields"></div>
           <div id="leagues"></div>
           <button class="primary">Save as new version</button
@@ -641,6 +656,15 @@
               " · EV " +
               pct(p.selected_ev),
           );
+          if (p.profile === "all_percent_5")
+            node(
+              a,
+              "small",
+              "Legacy All +EV · 5% of " +
+                usd(p.equity) +
+                " equity · Target " +
+                usd(Math.floor((p.proposed + 1e-9) * 100) / 100),
+            );
           const r = node(a, "div", null, "row");
           if (p.reason)
             node(r, "b", "Rejected · " + p.reason.replaceAll("_", " "), "down");
@@ -665,11 +689,14 @@
           last.version +
           " · " +
           (last.version === last.latest
-            ? "Current strategy"
+            ? c.profile === "all_percent_5"
+              ? "Legacy All +EV · 5% bankroll"
+              : "Current strategy"
             : "Archived strategy") +
           (c.paused ? " · Account paused" : "");
         if (editingVersion === last.latest) return;
         editingVersion = last.latest;
+        $("sizing").value = c.profile || "adaptive";
         $("capital").replaceChildren();
         $("leagues").replaceChildren();
         for (const [k, t] of [
@@ -706,6 +733,25 @@
           }
         }
       }
+      function profileControls(reset = false) {
+        const legacy = $("sizing").value === "all_percent_5";
+        const form = $("settings").elements;
+        $("legacy-note").hidden = !legacy;
+        form.stake.readOnly = legacy;
+        form.daily_cap.readOnly = legacy;
+        if (legacy) {
+          form.stake.value = "5";
+          form.daily_cap.value = "";
+        }
+        for (const league of labels)
+          for (const kind of ["moneyline", "spread", "over", "under"]) {
+            const el = form[league + kind];
+            el.disabled = legacy;
+            if (legacy) el.value = "enable";
+            else if (reset) el.value = last.settings.reader[league][kind];
+          }
+      }
+      $("sizing").onchange = () => profileControls(true);
       async function request(path, body) {
         const r = await fetch("/api/adaptive/" + path, {
           method: body ? "POST" : "GET",
@@ -848,7 +894,9 @@
             $("version").add(new Option("v" + v, v)),
           );
           $("version").value = selected;
+          const changed = editingVersion !== data.latest;
           configure();
+          if (changed) profileControls();
           renderStats();
           renderFeed();
         } catch (e) {
@@ -862,6 +910,12 @@
         if (!last) return;
         const c = structuredClone(last.settings),
           values = new FormData(e.target);
+        c.profile = values.get("profile");
+        const legacy = c.profile === "all_percent_5";
+        if (legacy) {
+          c.rules = [];
+          c.min_ev = 0;
+        }
         for (const k of ["start", "stake", "game_cap", "daily_cap"])
           c[k] =
             values.get(k) === ""
@@ -872,7 +926,9 @@
             c.reader[l][k] =
               typeof v === "boolean"
                 ? values.get(l + k) === "Yes"
-                : values.get(l + k);
+                : legacy
+                  ? "enable"
+                  : values.get(l + k);
         try {
           await request("settings", { ...c, expected_version: editingVersion });
           $("version").value = "";
@@ -937,6 +993,8 @@
           $("reject").setAttribute("aria-pressed", feed === "rejected");
           refresh();
         };
+      if (location.hash === "#settings")
+        $("settings").closest("details").open = true;
       refresh();
       checkActivity();
       setInterval(checkActivity, 10000);

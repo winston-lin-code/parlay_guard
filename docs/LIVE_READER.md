@@ -51,3 +51,11 @@ The optional --live flag requires an interactive local confirmation of the displ
 - One attempt per game, including rejected attempts. Existing same-event positions, outstanding orders and incomplete position snapshots block orders. Use one account and one database location. Do not run another trading process against the same account. Independent external orders can race a balance check.
 - Unknown responses stop execution. Known exchange IDs are checked on restart. A reservation without an exchange ID blocks further sessions pending manual reconciliation with exchange records. Preserve the ledger and do not clear it to retry an uncertain order.
 - No live exchange submission was used for development or validation. Run the offline tests with python -m pytest tests/test_adaptive_execution.py -q.
+
+## Legacy All +EV at 5% in Live Reader
+
+Under League settings & stake limits, choose Legacy All +EV · 5% bankroll and save a new version. This preserves the original 1% wallet and earlier reader records. It uses the existing adaptive account. Any pending paper stake on that account consumes open capacity even when the dashboard shows only the new version.
+
+The preset selects original sides with positive screened EV. Saving removes custom exclusions and reversals for this version. Existing league and phase controls, game caps, pause and conflict checks still apply. The profile targets 5% of current equity at cost, rounded down to cents. It has no daily limit. The 20% aggregate open cap, available cash, market liquidity and game cap may reduce or block an entry. Current equity of $105.42 gives a target of $5.27.
+
+For the local executor add --require-profile all_percent_5 to the preview command above. It refuses a mismatched version profile before connecting. For this profile only, the live basis includes current USD buying power plus verified outstanding position costs matched to this executor's filled markets. Other holdings do not increase sizing equity. Actual orders are whole contracts and include estimated fees. The one-attempt-per-game restriction and local version confirmation still apply. Changing profiles never starts real execution.

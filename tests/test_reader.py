@@ -322,3 +322,37 @@ def test_scanner_warning_clears_on_next_pass(client, monkeypatch):
     assert client.get(url).json()["NBA"]["warnings"] == ["CLOB quotes: HTTP 429"]
     state.record_live_check("NBA", {"warnings": []})
     assert "warnings" not in client.get(url).json()["NBA"]
+
+
+def test_legacy_five_current_equity_no_daily_limit(client):
+    c = get(client)["settings"]
+    c.update(profile="all_percent_5", start=105.42, rules=[], daily_cap=None)
+    for policy in c["reader"].values():
+        policy["under"] = "enable"
+    response = client.post("/api/adaptive/settings", json=dict(c, expected_version=1))
+    assert response.status_code == 200
+    lab.ingest([pick(i) for i in range(1, 6)], now=NOW)
+    report = get(client)
+    assert report["version"] == 2
+    assert len(report["feed"]) == 4
+    assert all(p["selection"] == "Under" and p["stake"] == 5.27 for p in report["feed"])
+    assert get(client, feed="rejected")["feed"][0]["reason"] == "open_exposure_limit"
+    settle(1, 200)
+    lab.ingest([pick(6)], now=NOW + timedelta(seconds=1))
+    assert get(client)["feed"][0]["stake"] == 5.66
+    assert get(client, version=1)["feed"] == []
+    for changed in [dict(stake=0.01), dict(daily_cap=0.05), dict(min_ev=0.1)]:
+        assert (
+            client.post("/api/adaptive/settings", json=c | changed).status_code == 422
+        )
+
+
+def test_legacy_one_percent_unchanged():
+    row = dict(screened_probability=0.171, screened_ev=0.48, unit_cost=0.1151)
+    original = paper_strategies.proposed_stake(
+        paper_strategies.INDEX["all_percent"], row, 105.42
+    )
+    five = paper_strategies.proposed_stake(paper_strategies.LEGACY_FIVE, row, 105.42)
+    assert original["proposed"] == pytest.approx(1.0542)
+    assert original["global_cap"] == pytest.approx(3.1626)
+    assert five["proposed"] == pytest.approx(5.271)

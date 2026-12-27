@@ -242,7 +242,7 @@ def test_preview_only_is_default(monkeypatch, tmp_path):
     monkeypatch.setattr(ex, "run", run)
     monkeypatch.setattr(ex, "live_client", lambda path: None)
     ex.main()
-    run.assert_called_once_with(None, False)
+    run.assert_called_once_with(None, False, None)
 
 
 def test_sdk_transport_is_offline(session, monkeypatch):
@@ -325,3 +325,38 @@ def test_moneyline_maps_team_and_rejects_wrong_orientation(session):
     with pytest.raises(ex.Skip):
         attempt(s)
     s.exchange.orders.create.assert_not_called()
+
+
+def test_five_percent_live_budget_ignores_unrelated_positions(session):
+    s = session
+    s.usd["buyingPower"] = "98.94"
+    with s.store:
+        s.store.execute(
+            """INSERT INTO attempts(game,event,budget,payload,state)
+                        VALUES ('NBA:2','nba-second','6.50','{"marketSlug":"game-two"}','ORDER_STATE_FILLED')"""
+        )
+    s.exchange.portfolio.positions.return_value["positions"] = {
+        "game-two": dict(
+            netPosition="13",
+            marketMetadata=dict(eventSlug="nba-second"),
+            cost=dict(currency="USD", value="6.48"),
+        ),
+        "other": dict(
+            netPosition="5",
+            marketMetadata=dict(eventSlug="unrelated"),
+            cost=dict(currency="USD", value="4.50"),
+        ),
+    }
+    funds = ex.wallet(s.exchange, EVENT, store=s.store)
+    cfg = lab.DEFAULT | dict(profile="all_percent_5")
+    assert sum(funds) == ex.D("105.42")
+    assert ex.budget(s.store, cfg, funds) == ex.D("5.27")
+    assert ex.budget(s.store, cfg, (ex.D("81"), ex.D("19"))) == ex.D("1")
+    assert ex.budget(s.store, cfg, (ex.D("80"), ex.D("20"))) == 0
+
+
+def test_profile_mismatch_prevents_exchange_access(session):
+    factory = Mock()
+    with pytest.raises(ex.Halt, match="Wrong strategy"):
+        ex.run(factory, True, "all_percent_5")
+    factory.assert_not_called()

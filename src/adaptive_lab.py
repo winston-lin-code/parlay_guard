@@ -9,9 +9,10 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import paper_ev, reader
+from . import paper_ev, reader, paper_strategies
 
 DEFAULT = dict(
+    profile="adaptive",
     start=100.0,
     stake=0.05,
     game_cap=0.10,
@@ -35,6 +36,13 @@ def config(values):
         raise ValueError("Unknown setting")
     c = DEFAULT | values
     reader.validate(c["reader"])
+    if c["profile"] not in ("adaptive", "all_percent_5"):
+        raise ValueError("Unknown profile")
+    if c["profile"] == "all_percent_5" and (
+        c["stake"] != paper_strategies.LEGACY_FIVE["fraction"] or c["min_ev"] != 0
+        or c["daily_cap"] is not None or c["rules"] or any(policy[k] != "enable" for policy in c["reader"].values() for k in reader.KINDS)
+    ):
+        raise ValueError("Switch to Adaptive before changing the legacy percentage, daily limit or selection rules.")
     for k in ("start", "stake", "game_cap", "daily_cap", "min_ev", "pause_drawdown"):
         x = c[k]
         if x is None and k in ("game_cap", "daily_cap", "pause_drawdown"):
@@ -317,7 +325,15 @@ class Account:
     def consider(self, r):
         c = self.c
         cash = self.equity - self.open
-        proposed = self.equity * c["stake"]
+        legacy = c.get("profile") == "all_percent_5"
+        if legacy:
+            proposed, _ = paper_strategies.stake_size(
+                paper_strategies.LEGACY_FIVE,
+                dict(screened_probability=r["screened_probability"], screened_ev=r["ev"], unit_cost=r["price"]),
+                self.equity,
+            )
+        else:
+            proposed = self.equity * c["stake"]
         mode = action(c, r)
         restriction = None
         if r.get("reader"):
@@ -362,6 +378,8 @@ class Account:
         ):
             reason = "opposing_position"
         limit = min(proposed, cash, q.get("depth", proposed))
+        if legacy:
+            limit = min(limit, self.equity * paper_strategies.OPEN_LIMIT - self.open)
         for cap, used in (
             (c["game_cap"], self.games[game]),
             (c["daily_cap"], self.days[r.get("processed", r["detected"])[:10]]),
@@ -371,6 +389,8 @@ class Account:
         stake = max(0, math.floor(limit * 100 + 1e-8) / 100)
         if reason is None and (stake < 0.01 or stake + 1e-9 < q.get("minimum", 0)):
             reason = "insufficient_cash" if cash < 0.01 else "limit_or_minimum"
+            if legacy and self.equity * paper_strategies.OPEN_LIMIT - self.open < .01:
+                reason = "open_exposure_limit"
         d = dict(
             action=mode,
             bound=bound,
@@ -380,6 +400,7 @@ class Account:
             screened_probability=screened,
             price=price,
             ev=ev,
+            profile=c.get("profile", "adaptive"),
             proposed=proposed,
             stake=0 if reason else stake,
             reason=reason,

@@ -344,10 +344,10 @@ def evaluate(content, options):
                 for cap in (0.01, 0.02, 0.03, 0.05, 0.10, None):
                     compare(
                         "Reverse Unders" if reverse else "Original Unders",
-                        c | dict(stake=stake, game_cap=cap, rules=rules),
+                        c | dict(profile="adaptive", stake=stake, game_cap=cap, rules=rules),
                     )
         for cap in (None, 0.05):
-            compare("Daily cap " + str(cap), c | dict(daily_cap=cap))
+            compare("Daily cap " + str(cap), c | dict(profile="adaptive", daily_cap=cap))
         for mode in (True, False):
             compare("One wager per game " + str(mode), c | dict(one_game=mode))
         compare(
@@ -380,3 +380,4 @@ def evaluate(content, options):
         excluded_games=sorted(omit),
         profit_excluding_winners=metrics(trimmed, c)["profit"],
     )
+
