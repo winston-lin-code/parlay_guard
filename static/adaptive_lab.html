@@ -7,132 +7,640 @@
     <style>
       :root {
         color-scheme: dark;
-        font: 16px/1.5 system-ui;
-        color: #e6eff1;
-        background: #101a20;
+        --bg: #090e17;
+        --panel: #111a28;
+        --edge: #263346;
+        --muted: #a6b5cb;
+        --mint: #51e2bd;
+        --red: #ff8e99;
+        background: var(--bg);
+        color: #f1f5fc;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      * {
+        box-sizing: border-box;
+        min-width: 0;
       }
       body {
-        max-width: 1250px;
+        max-width: 1390px;
         margin: auto;
-        padding: 28px 4vw;
-      }
-      a {
-        color: #a4edd7;
+        padding: 0 4vw 64px;
       }
       header,
+      .row,
+      .brand,
       nav,
       .tools,
-      .cards {
+      .actions {
         display: flex;
-        flex-wrap: wrap;
         align-items: center;
         gap: 12px;
       }
-      header {
+      header,
+      .row {
         justify-content: space-between;
       }
+      header {
+        padding: 20px 0;
+        border-bottom: 1px solid var(--edge);
+      }
+      .brand {
+        color: inherit;
+        font-weight: 750;
+        text-decoration: none;
+        letter-spacing: -0.04em;
+        font-size: 21px;
+        gap: 9px;
+      }
+      .brand svg {
+        width: 32px;
+        color: var(--mint);
+      }
+      .brand span {
+        color: var(--muted);
+        font-size: 14px;
+        letter-spacing: 0;
+        font-weight: 500;
+      }
+      .badge {
+        color: var(--mint);
+        background: #10302e;
+        border: 1px solid #1e5149;
+        border-radius: 20px;
+        padding: 5px 12px;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
       h1 {
-        font-size: clamp(28px, 4vw, 50px);
+        font-size: clamp(26px, 3vw, 38px);
+        line-height: 1.2;
         letter-spacing: -0.045em;
-        margin: 0.4em 0;
+      }
+      .heading {
+        padding: 30px 0 20px;
       }
       h2 {
-        font-size: 22px;
+        font-size: 23px;
+        letter-spacing: -0.03em;
       }
-      nav {
-        gap: 5px;
-        padding: 14px 0;
-        border-block: 1px solid #354851;
+      h3 {
+        font-size: 18px;
+        letter-spacing: -0.025em;
+      }
+      small,
+      p,
+      label,
+      #stamp {
+        color: var(--muted);
+        font-size: 14px;
+      }
+      p {
+        max-width: 85ch;
+        line-height: 1.65;
+        overflow-wrap: anywhere;
       }
       button,
-      select,
       input,
+      select,
       textarea {
         font: inherit;
-        background: #1c3038;
+        font-size: 15px;
         color: inherit;
-        border: 1px solid #47606a;
-        border-radius: 6px;
-        padding: 7px 10px;
+        background: #101a29;
+        border: 1px solid #394961;
+        border-radius: 9px;
+        padding: 10px 14px;
+        max-width: 100%;
+        accent-color: var(--mint);
       }
-      button {
+      button,
+      summary,
+      select,
+      input[type="checkbox"] {
         cursor: pointer;
       }
-      button[aria-current="true"] {
-        background: #a5e8d2;
-        color: #132722;
+      button {
+        font-weight: 600;
+        background: #182437;
+      }
+      button:hover {
+        border-color: var(--mint);
+        color: var(--mint);
+      }
+      :focus-visible {
+        outline: 2px solid #81bdff;
+        outline-offset: -2px;
+      }
+      #refresh {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 14px;
+      }
+      #refresh svg {
+        width: 17px;
+      }
+      nav {
+        overflow: auto;
+        gap: 24px;
+        scrollbar-width: thin;
+        scrollbar-color: #35465d transparent;
+        border-bottom: 1px solid var(--edge);
+      }
+      nav button {
+        border: 0;
+        border-bottom: 3px solid transparent;
+        border-radius: 0;
+        background: none;
+        padding: 12px 1px 14px;
+        flex: none;
+        font-size: 14px;
+        color: var(--muted);
+      }
+      nav button[aria-current="true"] {
+        border-color: var(--mint);
+        color: var(--mint);
       }
       main {
-        padding-top: 12px;
+        display: grid;
+        gap: 20px;
+        margin-top: 24px;
       }
-      .cards > div {
-        min-width: 130px;
-        background: #1b2a32;
-        padding: 14px;
-        border-radius: 8px;
+      main > button {
+        justify-self: start;
+      }
+      main > .primary {
+        background: var(--mint);
+        color: #062720;
+        border-color: transparent;
+      }
+      main > .primary:hover {
+        background: #8ff7d9;
+      }
+      main > h3 {
+        margin-top: 8px;
+      }
+      .cards,
+      .split,
+      .lower {
+        display: grid;
+        gap: 16px;
+        grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+      }
+      .cards > div,
+      section,
+      details,
+      .scroll,
+      .tools {
+        border: 1px solid var(--edge);
+        background: var(--panel);
+        border-radius: 16px;
+        padding: 20px;
       }
       .cards strong {
         display: block;
-        font-size: 25px;
+        font-size: clamp(24px, 2.3vw, 34px);
+        letter-spacing: -0.04em;
+        line-height: 1.25;
+        overflow-wrap: anywhere;
       }
-      small,
-      label,
-      p {
-        color: #bad0d4;
+      .metric {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        margin-bottom: 12px;
+        font-weight: 550;
+        color: #cbd6e7;
+      }
+      .metric svg {
+        width: 29px;
+        height: 29px;
+        padding: 5px;
+        border-radius: 8px;
+        background: #143735;
+        color: var(--mint);
+      }
+      .cards > div:nth-child(2) svg {
+        background: #192e4a;
+        color: #83baff;
+      }
+      .cards > div:nth-child(3) svg {
+        background: #302949;
+        color: #bca6ff;
+      }
+      .cards > div:nth-child(4) svg {
+        background: #3a2d21;
+        color: #ffc37e;
+      }
+      .cards p {
+        margin-top: 6px;
+        font-size: 13px;
+      }
+      .positive {
+        color: var(--mint);
+      }
+      .negative {
+        color: var(--red);
+      }
+      .split {
+        grid-template-columns: 2fr 1fr;
+      }
+      .lower {
+        grid-template-columns: 1.45fr 1fr;
+      }
+      section {
+        padding: 22px;
+      }
+      section h3 {
+        margin-bottom: 16px;
+      }
+      .chart {
+        position: relative;
+        align-self: stretch;
+        display: flex;
+        flex-direction: column;
+      }
+      .chart svg {
+        width: 100%;
+        height: 216px;
+        display: block;
+        touch-action: pan-y;
+        margin: auto 0;
+      }
+      .chart p {
+        margin: auto;
+        text-align: center;
+        padding: 45px 0;
+      }
+      .chart output {
+        font-size: 13px;
+        color: var(--muted);
+        min-height: 20px;
+      }
+      .line {
+        font-size: 14px;
+        padding: 10px 0;
+        color: var(--muted);
+        border-top: 1px solid var(--edge);
+      }
+      .line b {
+        color: #f1f5fc;
+        font-weight: 600;
+        text-align: right;
+        overflow-wrap: anywhere;
+      }
+      .meter {
+        background: #31415a;
+        border-radius: 8px;
+        height: 7px;
+        overflow: hidden;
+        margin: 0 0 16px;
+      }
+      .meter div {
+        background: var(--mint);
+        height: 100%;
+      }
+      .reasons {
+        max-height: 300px;
+        overflow: auto;
+      }
+      .reasons .meter div {
+        background: #87aaff;
+      }
+      .reasons .line {
+        border: 0;
+        padding: 0 0 5px;
+        text-transform: capitalize;
+        overflow-wrap: anywhere;
+      }
+      .tools {
+        flex-wrap: wrap;
+        align-items: end;
+        gap: 18px;
       }
       label {
         display: grid;
-        gap: 4px;
-        margin: 8px 0;
+        gap: 6px;
+        max-width: 100%;
+        font-weight: 550;
+      }
+      .tools label {
+        flex: 1 1 190px;
+      }
+      label:has(input[type="checkbox"]) {
+        display: flex;
+        align-items: center;
+        padding: 10px 0;
+      }
+      input[type="checkbox"] {
+        width: 19px;
+        height: 19px;
+      }
+      input,
+      select,
+      textarea {
+        color: #edf4ff;
       }
       textarea {
-        width: min(92%, 800px);
-        min-height: 170px;
-        font: 14px monospace;
+        width: 100%;
+        min-height: 200px;
+        resize: vertical;
+        font: 14px/1.65 monospace;
+      }
+      code {
+        color: var(--mint);
+        overflow-wrap: anywhere;
+      }
+      details[open] summary,
+      details .tools {
+        margin-bottom: 16px;
       }
       table {
-        border-collapse: collapse;
-        font-size: 14px;
+        border-spacing: 0;
         width: 100%;
+        font-size: 14px;
       }
       th,
       td {
         text-align: left;
-        border-bottom: 1px solid #32444e;
-        padding: 8px;
+        border-bottom: 1px solid var(--edge);
+        padding: 13px 14px;
         white-space: nowrap;
+      }
+      th {
+        position: sticky;
+        top: 0;
+        background: #192539;
+        color: #bdcce2;
+        font-size: 13px;
+        font-weight: 600;
+        text-transform: capitalize;
+        z-index: 1;
+      }
+      tbody tr:hover {
+        background: #182538;
       }
       .scroll {
         overflow: auto;
         max-height: 60vh;
+        padding: 0;
+        scrollbar-color: #465873 transparent;
       }
-      input[type="number"] {
-        width: 90px;
+      section .scroll {
+        border: 0;
+        border-radius: 8px;
       }
-      #notice {
-        color: #ffdb9f;
+      .lower :is(th, td):not(:first-child) {
+        text-align: right;
       }
-      svg {
+      td details {
+        padding: 0;
+        background: none;
+        border: 0;
+        color: #aecfff;
+      }
+      pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        width: min(380px, 65vw);
+        color: #dceaff;
+      }
+      #notice:not(:empty) {
+        margin-top: 16px;
+        color: #ffda93;
+      }
+      @media (max-width: 1060px) {
+        .cards {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .lower {
+          grid-template-columns: 1fr;
+        }
+      }
+      @media (max-width: 800px) {
+        .split {
+          grid-template-columns: 1fr;
+        }
+        .brand span,
+        #stamp {
+          display: none;
+        }
+        .heading {
+          padding: 20px 0 10px;
+        }
+        header {
+          padding: 15px 0;
+        }
+        nav {
+          gap: 19px;
+        }
+        .cards,
+        .split,
+        .lower,
+        main {
+          gap: 12px;
+        }
+        main {
+          margin-top: 16px;
+        }
+        .cards > div,
+        section,
+        .tools {
+          padding: 14px;
+        }
+        .metric {
+          font-size: 13px;
+          gap: 6px;
+        }
+        .metric svg {
+          width: 23px;
+          height: 23px;
+          padding: 3px;
+        }
+        .cards p {
+          font-size: 12px;
+        }
+        th,
+        td {
+          padding: 11px 9px;
+        }
+        input,
+        select,
+        textarea {
+          font-size: 16px;
+        }
+      }
+      @media (max-width: 490px) {
+        .badge {
+          font-size: 12px;
+          padding: 4px 9px;
+        }
+        .brand {
+          font-size: 18px;
+        }
+        #refresh {
+          font-size: 0;
+          gap: 0;
+          padding: 11px;
+        }
+        .cards > div {
+          padding: 12px;
+        }
+        .cards strong {
+          font-size: 22px;
+        }
+        .metric {
+          font-size: 12px;
+        }
+        .metric svg {
+          flex: none;
+        }
+        .lower .scroll table {
+          font-size: 13px;
+        }
+      }
+      .wager-filters label {
+        flex: 1 1 21%;
+      }
+      .wager-filters button {
+        flex: 1 1 21%;
+      }
+      .wagers {
+        display: grid;
+        gap: 12px;
+      }
+      .wagers article {
+        background: var(--panel);
+        border: 1px solid var(--edge);
+        border-radius: 15px;
+        padding: 20px;
+        display: grid;
+        grid-template-columns: 2fr 1fr;
+        gap: 10px 26px;
+        overflow-wrap: anywhere;
+      }
+      .wagers h3 {
+        margin: 5px 0;
+      }
+      .wagers a {
+        color: var(--mint);
+        display: inline-block;
+        padding: 8px 0;
+        text-underline-offset: 4px;
+      }
+      .wagers details {
+        grid-column: 1/-1;
+        padding: 0;
+        border: none;
+        color: var(--muted);
+      }
+      .wagers pre {
         width: 100%;
-        height: 135px;
-        background: #192932;
+        font-size: 13px;
       }
-      code {
-        color: #c9f1e8;
+      .wagers .line {
+        text-transform: capitalize;
+        padding: 7px 0;
+      }
+      .wagers .line:first-child {
+        border: none;
+      }
+      .wagers b.positive {
+        color: var(--mint);
+      }
+      .wagers b.negative {
+        color: var(--red);
+      }
+      .wagers label {
+        margin-bottom: 12px;
+      }
+      @media (max-width: 800px) {
+        .wager-filters {
+          gap: 12px;
+          padding: 12px;
+        }
+        .wager-filters label,
+        .wager-filters button {
+          flex-basis: 45%;
+          font-size: 13px;
+        }
+        .wager-filters input,
+        .wager-filters select {
+          padding: 9px 5px;
+          width: 100%;
+        }
+        .wagers article {
+          grid-template-columns: 1fr;
+          padding: 14px;
+          gap: 6px;
+        }
+      }
+      @media (max-width: 370px) {
+        .wager-filters label {
+          flex-basis: 100%;
+        }
       }
     </style>
   </head>
   <body>
     <header>
-      <div>
-        <a href="/paper-ev">Parlay Guard / Paper accounts</a>
-        <h1>Adaptive Strategy Lab</h1>
-      </div>
-      <button id="refresh">Refresh</button>
+      <a
+        class="brand"
+        href="/paper-ev"
+        aria-label="Parlay Guard paper accounts"
+      >
+        <svg
+          viewBox="0 0 32 36"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.6"
+          aria-hidden="true"
+        >
+          <path d="M16 2 30 7v9q0 11-14 18Q2 27 2 16V7Z" />
+          <path d="M6 18h6l3-8 3 14 3-8h5" />
+        </svg>
+        Parlay Guard <span> / &nbsp; Paper accounts</span>
+      </a>
+      <span class="badge">Paper only</span>
     </header>
+    <div class="row heading">
+      <h1>Adaptive Strategy Lab</h1>
+      <div class="actions">
+        <span id="stamp"></span>
+        <button id="refresh" aria-label="Refresh" title="Refresh">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6" />
+          </svg>
+          Refresh
+        </button>
+      </div>
+    </div>
     <nav aria-label="Lab sections"></nav>
     <p id="notice" role="status"></p>
-    <main></main>
+    <!--overview-preview-->
+    <main>
+      <div class="cards" aria-busy="true">
+        <div>Paper bankroll<strong>—</strong></div>
+        <div>Realized profit<strong>—</strong></div>
+        <div>Win rate<strong>—</strong></div>
+        <div>Drawdown<strong>—</strong></div>
+      </div>
+    </main>
     <script>
       const tabs = [
         "Overview",
@@ -161,25 +669,38 @@
       }
       function button(text, fn, parent = main) {
         const b = el("button", text, parent);
+        if (
+          ["Save settings", "Run chronological replay", "Open lab"].includes(
+            text,
+          )
+        )
+          b.className = "primary";
         b.onclick = () =>
-          Promise.resolve(fn()).catch(
-            (error) => (notice.textContent = error.message),
-          );
+          Promise.resolve()
+            .then(fn)
+            .catch((error) => (notice.textContent = error.message));
         return b;
       }
-      async function api(path = "", body) {
+      async function api(path = "", body, signal) {
         const res = await fetch("/api/adaptive" + path, {
           method: body ? "POST" : "GET",
           headers: { "x-paper-key": key, "Content-Type": "application/json" },
           body: body ? JSON.stringify(body) : undefined,
           cache: "no-store",
+          signal,
         });
         if (!res.ok)
-          throw Error(
-            "Request failed (" +
-              res.status +
-              ") " +
-              (await res.text()).slice(0, 200),
+          throw Object.assign(
+            Error(
+              (body ? "POST " : "GET ") +
+                "/api/adaptive" +
+                path.split("?")[0] +
+                " failed (" +
+                res.status +
+                ") " +
+                (await res.text()).slice(0, 200),
+            ),
+            { status: res.status },
           );
         return res;
       }
@@ -194,12 +715,13 @@
               ? JSON.stringify(v)
               : String(v);
       }
-      function table(rows) {
+      function table(rows, parent = main) {
         if (!rows.length) {
-          el("p", "No records in this sample.");
+          el("p", "No records in this sample.", parent);
           return;
         }
-        const wrap = el("div");
+        const wrap = el("div", null, parent);
+        wrap.tabIndex = 0;
         wrap.className = "scroll";
         const t = el("table", null, wrap),
           head = el("tr", null, el("thead", null, t)),
@@ -208,7 +730,23 @@
         const body = el("tbody", null, t);
         for (const row of rows) {
           const tr = el("tr", null, body);
-          for (const k of fields) el("td", fmt(row[k]), tr);
+          for (const k of fields) {
+            const value = row[k];
+            const td = el("td", null, tr);
+            if (value && typeof value === "object") {
+              const details = el("details", null, td);
+              el("summary", "View details", details);
+              el("pre", JSON.stringify(value, null, 2), details);
+            } else {
+              td.textContent =
+                ["profit", "pnl", "remaining"].includes(k) ||
+                (tab === tabs[0] && k === "stake")
+                  ? usd(value)
+                  : fmt(value);
+              if (["profit", "pnl", "ROI"].includes(k))
+                td.className = tone(k === "ROI" ? row.profit : value);
+            }
+          }
         }
       }
       function cards(values) {
@@ -221,9 +759,22 @@
         }
       }
       function field(title, value, type = "text", parent = main) {
-        const l = el("label", title, parent),
+        const names = {
+          start: "Starting bankroll ($)",
+          stake: "Stake fraction",
+          game_cap: "Game cap",
+          daily_cap: "Daily cap",
+          min_ev: "Minimum EV",
+          pause_drawdown: "Pause at drawdown",
+          pause_losses: "Pause after losses",
+          one_game: "One wager per game",
+          prevent_conflicts: "Prevent conflicts",
+          paused: "Pause wagering",
+        };
+        const l = el("label", names[title] || title, parent),
           i = el("input", null, l);
         i.type = type;
+        if (type === "number") i.step = "any";
         i.value = value;
         return i;
       }
@@ -243,85 +794,673 @@
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
-      function curve(history) {
-        const pts = [state.settings.start, ...history.map((r) => r[1])],
-          hi = pts.reduce((a, b) => Math.max(a, b)),
-          lo = pts.reduce((a, b) => Math.min(a, b));
+      const money = new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: "USD",
+      });
+      const usd = (n) => (n == null ? "—" : money.format(n));
+      const pct = (n) => (n == null ? "—" : (100 * n).toFixed(2) + "%");
+      const tone = (n) => (n > 0 ? "positive" : n < 0 ? "negative" : "");
+      function line(parent, name, value) {
+        const row = el("div", null, parent);
+        row.className = "row line";
+        el("span", name, row);
+        el("b", value, row);
+      }
+      function meter(parent, fraction) {
+        const bar = el("div", null, parent);
+        bar.className = "meter";
+        el("div", null, bar).style.width =
+          Math.min(100, Math.max(0, fraction * 100)) + "%";
+      }
+      function panel(parent, name, cls = "") {
+        const box = el("section", null, parent);
+        box.className = cls;
+        el("h3", name, box);
+        return box;
+      }
+      function overview(m, c, saved = false) {
+        const group = el("div");
+        group.className = "cards";
+        const icons = [
+          "M3 6h18v14H3V6l15-3v3M21 11h-6v4h6",
+          "M2 18l7-8 4 4 8-10M14 4h7v7",
+          "M8 12l3 3 5-6M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0",
+          "M2 5l7 8 4-4 8 10M14 19h7v-7",
+        ];
+        const rows = [
+          ["Paper bankroll", usd(m.bankroll), usd(m.cash) + " available"],
+          [
+            "Realized profit",
+            usd(m.profit),
+            pct(m.roi) + " settled ROI",
+            tone(m.profit),
+          ],
+          ["Win rate", pct(m.win_rate), fmt(m.settled) + " settled wagers"],
+          [
+            "Drawdown",
+            pct(m.current_drawdown),
+            pct(m.max_drawdown) + " maximum",
+            tone(-m.current_drawdown),
+          ],
+        ];
+        rows.forEach(([title, value, detail, color], i) => {
+          const box = el("div", null, group);
+          const label = el("small", null, box);
+          label.className = "metric";
+          const icon = document.createElementNS(
+            "http://www.w3.org/2000/svg",
+            "svg",
+          );
+          icon.setAttribute("viewBox", "0 0 24 24");
+          icon.setAttribute("aria-hidden", "true");
+          const path = document.createElementNS(icon.namespaceURI, "path");
+          path.setAttribute("d", icons[i]);
+          path.setAttribute("stroke", "currentColor");
+          path.setAttribute("fill", "none");
+          path.setAttribute("stroke-width", "1.8");
+          icon.append(path);
+          label.append(icon, title);
+          el("strong", value, box).className = color || "";
+          el("p", detail, box);
+        });
+        const split = el("div");
+        split.className = "split";
+        const chart = panel(split, "Bankroll history", "chart");
+        if (saved && !m.history)
+          el("p", "Full chart available after refresh.", chart);
+        else if (m.history.length) curve(chart, m.history, c.start);
+        else
+          el(
+            "p",
+            "Your bankroll chart will appear after the first settlement.",
+            chart,
+          );
+        const limits = panel(split, "Stake & exposure");
+        line(
+          limits,
+          "Target stake",
+          pct(c.stake) +
+            " · " +
+            usd(Math.floor(m.bankroll * c.stake * 100 + 1e-8) / 100),
+        );
+        line(
+          limits,
+          "Game cap",
+          c.game_cap == null
+            ? "Unlimited"
+            : pct(c.game_cap) +
+                " · " +
+                usd(Math.floor(c.game_cap * m.bankroll * 100 + 1e-8) / 100),
+        );
+        line(
+          limits,
+          "Daily cap",
+          c.daily_cap == null ? "Unlimited" : pct(c.daily_cap),
+        );
+        line(limits, "Open exposure", usd(m.open_exposure));
+        meter(limits, m.bankroll ? m.open_exposure / m.bankroll : 0);
+        el(
+          "p",
+          c.paused
+            ? "Paper wagering paused in settings."
+            : "Cash, quote depth and remaining limits can reduce the target stake.",
+          limits,
+        );
+        const lower = el("div");
+        lower.className = "lower";
+        const results = panel(lower, "League & market results");
+        table(
+          Object.entries(m.breakdown).map(([group, r]) => ({
+            group,
+            settled: r.settled,
+            stake: r.stake,
+            profit: r.profit,
+            ROI: pct(r.stake ? r.profit / r.stake : null),
+          })),
+          results,
+        );
+        if (saved) return;
+        const rejected = panel(lower, "Rejected opportunities", "reasons");
+        if (!state.rejected) {
+          const message = el("p", "Counting opportunities…", rejected);
+          const snapshot = state;
+          countsFor(snapshot)
+            .then(() => {
+              if (state !== snapshot || !rejected.isConnected) return;
+              message.remove();
+              showReasons(rejected);
+            })
+            .catch(
+              () =>
+                (message.textContent = "Counts unavailable. Refresh to retry."),
+            );
+        } else showReasons(rejected);
+      }
+      function countsFor(snapshot) {
+        if (snapshot.rejected) return Promise.resolve();
+        if (!snapshot.counts) {
+          const query = new URLSearchParams({
+            first: snapshot.activity.first_version,
+            version: snapshot.version,
+            through: snapshot.activity.through,
+          });
+          const activity = snapshot.activity;
+          snapshot.counts = api("/activity?" + query)
+            .then((r) => r.json())
+            .then((data) => {
+              if (activity !== snapshot.activity) return;
+              snapshot.rejected = data.rejected;
+              snapshot.activity.detected = data.detected;
+              snapshot.activity.invalid_decisions = data.invalid_decisions;
+            })
+            .catch((error) => {
+              if (activity === snapshot.activity) snapshot.counts = null;
+              throw error;
+            });
+        }
+        return snapshot.counts;
+      }
+      function showReasons(rejected) {
+        if (state.activity?.invalid_decisions)
+          el("p", "Some decision records could not be read.", rejected);
+        const reasons = Object.entries(state.rejected).sort(
+          (a, b) => b[1] - a[1],
+        );
+        const total = reasons.reduce((s, r) => s + r[1], 0);
+        if (!total) el("p", "No rejected opportunities recorded.", rejected);
+        for (const [name, count] of reasons) {
+          line(rejected, name.replaceAll("_", " "), fmt(count));
+          meter(rejected, count / total);
+        }
+      }
+      let observer;
+      function curve(parent, history, start) {
+        const pts = [start, ...history.map((r) => r[1])];
+        const high = pts.reduce((a, b) => Math.max(a, b));
+        const low = pts.reduce((a, b) => Math.min(a, b));
+        const range = Math.max(high - low, 0.04);
         const svg = document.createElementNS(
           "http://www.w3.org/2000/svg",
           "svg",
         );
-        svg.setAttribute("viewBox", "0 0 800 130");
+        parent.append(svg);
+        const output = el("output", null, parent);
+        svg.setAttribute("role", "img");
         svg.setAttribute(
           "aria-label",
-          "Realized bankroll by settlement, " +
-            fmt(lo) +
+          "Bankroll by settlement from " +
+            usd(start) +
             " to " +
-            fmt(hi) +
-            " dollars",
+            usd(pts.at(-1)) +
+            ". Use arrow keys to inspect.",
         );
-        const line = document.createElementNS(svg.namespaceURI, "polyline");
-        line.setAttribute(
-          "points",
-          pts
-            .map((v, i) =>
-              [
-                3 + (794 * i) / Math.max(1, pts.length - 1),
-                120 - (110 * (v - lo)) / (hi - lo || 1),
-              ].join(","),
-            )
-            .join(" "),
-        );
-        line.setAttribute("stroke", "#a5e8d2");
-        line.setAttribute("fill", "none");
-        line.setAttribute("stroke-width", "3");
-        svg.append(line);
-        main.append(svg);
+        svg.setAttribute("tabindex", "0");
+        function draw() {
+          const width = svg.clientWidth;
+          if (!width) return;
+          svg.replaceChildren();
+          function shape(tag, attrs, host = svg) {
+            const n = document.createElementNS(svg.namespaceURI, tag);
+            for (const [key, value] of Object.entries(attrs))
+              n.setAttribute(key, value);
+            host.append(n);
+            return n;
+          }
+          const left = usd(high).length * 8 + 10,
+            right = width - 10;
+          const x = (i) => left + ((right - left) * i) / history.length;
+          const y = (v) => 94 - (156 * (v - (high + low) / 2)) / range;
+          const color = "#51e2bd";
+          const gradient = shape("linearGradient", {
+            id: "fade",
+            x2: "0%",
+            y2: "100%",
+          });
+          for (const offset of [0, 1])
+            shape(
+              "stop",
+              {
+                offset,
+                "stop-color": color,
+                "stop-opacity": offset ? 0.01 : 0.29,
+              },
+              gradient,
+            );
+          for (let i = 0; i <= 4; i++) {
+            const v = (high + low) / 2 + (range * (2 - i)) / 4;
+            shape("line", {
+              x1: left,
+              x2: right,
+              y1: y(v),
+              y2: y(v),
+              stroke: "#2a384c",
+              "stroke-dasharray": "4 4",
+            });
+            shape("text", {
+              x: 0,
+              y: y(v) + 4,
+              fill: "#acbdd3",
+              "font-size": 12,
+            }).textContent = usd(v);
+          }
+          const last = history.length;
+          const steps = Math.min(last, width < 450 ? 2 : 5);
+          for (let j = 0; j <= steps; j++) {
+            const i = Math.round((j * last) / steps);
+            shape("text", {
+              x: x(i),
+              y: 203,
+              fill: "#acbdd3",
+              "font-size": 12,
+              "text-anchor": i === 0 ? "start" : i === last ? "end" : "middle",
+            }).textContent = i ? "#" + fmt(i) : "Start";
+          }
+          const path = "M" + pts.map((v, i) => x(i) + "," + y(v)).join(" L");
+          shape("path", {
+            d: path + " V180 H" + left + " Z",
+            fill: "url(#fade)",
+          });
+          shape("path", {
+            d: path,
+            fill: "none",
+            stroke: color,
+            "stroke-width": 2.5,
+            "stroke-linejoin": "round",
+          });
+          const dot = shape("circle", {
+            r: 5,
+            fill: color,
+            stroke: "#111a28",
+            "stroke-width": 2,
+          });
+          let index;
+          function inspect(i) {
+            index = Math.max(0, Math.min(last, i));
+            dot.setAttribute("cx", x(index));
+            dot.setAttribute("cy", y(pts[index]));
+            output.textContent =
+              (index
+                ? "Settlement #" +
+                  fmt(index) +
+                  " · " +
+                  new Date(history[index - 1][0]).toLocaleString()
+                : "Starting bankroll") +
+              " · " +
+              usd(pts[index]);
+          }
+          inspect(last);
+          svg.onpointermove = (e) =>
+            inspect(
+              Math.round(
+                (last * (e.clientX - svg.getBoundingClientRect().left - left)) /
+                  (right - left),
+              ),
+            );
+          svg.onpointerleave = () => inspect(last);
+          svg.onkeydown = (e) => {
+            if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
+              e.preventDefault();
+              inspect(index + (e.key === "ArrowLeft" ? -1 : 1));
+            }
+          };
+        }
+        observer = new ResizeObserver(draw);
+        observer.observe(svg);
       }
-      const pct = (v) => (v == null ? "—" : fmt(v * 100) + "%");
+      const placedFormat = new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/New_York",
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        timeZoneName: "short",
+      });
+      const dayFormat = new Intl.DateTimeFormat("sv-SE", {
+        timeZone: "America/New_York",
+      });
+      const filters = {};
+      function marketLink(p, parent) {
+        const slug = (value) =>
+          typeof value === "string" && /^[a-z0-9][a-z0-9_-]*$/i.test(value);
+        if (!slug(p.event)) {
+          el("small", "Link unavailable", parent);
+          return;
+        }
+        const us = p.market_id === "aec-" + p.event;
+        const market = slug(p.market_slug) && p.market_slug !== p.event;
+        const link = el(
+          "a",
+          us ? "Polymarket US" : market ? "Polymarket" : "Polymarket event",
+          parent,
+        );
+        link.href = us
+          ? "https://polymarket.us/sports/" +
+            p.event.split("-")[0] +
+            "/" +
+            p.event +
+            "?marketSlug=" +
+            encodeURIComponent(p.market_id)
+          : "https://polymarket.com/event/" +
+            p.event +
+            (market ? "/" + p.market_slug : "");
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.setAttribute(
+          "aria-label",
+          link.textContent + " · " + p.title + " · " + p.market,
+        );
+      }
+      function wagers(openOnly) {
+        const first = state.activity?.first_version ?? state.version;
+        const active = (p) =>
+          p.version != null &&
+          +p.version >= +first &&
+          +p.version <= +state.version;
+        const scope =
+          first === state.version
+            ? "v" + state.version
+            : "v" + first + "–" + state.version;
+        const source = state.positions
+          .filter((p) => !openOnly || !p.grade)
+          .map((p) => ({ ...p, placed: new Date(p.opened) }))
+          .sort((a, b) => b.placed - a.placed || b.id - a.id);
+        const f = (filters[tab] ??= {});
+        const bar = el("div");
+        bar.className = "tools wager-filters";
+        function choice(key, title, values) {
+          const menu = el("select", null, el("label", title, bar));
+          for (const [id, name] of values) el("option", name, menu).value = id;
+          if (values.some(([id]) => id === f[key])) menu.value = f[key];
+          f[key] = menu.value;
+          menu.onchange = () => {
+            f[key] = menu.value;
+            draw();
+          };
+        }
+        choice("version", "Strategy", [
+          ["current", "Current · " + scope],
+          ["all", "All versions"],
+          ...[...new Set(source.map((p) => p.version))]
+            .filter((v) => v != null && +v < +first)
+            .sort((a, b) => b - a)
+            .map((v) => [String(v), "Previous · v" + v]),
+        ]);
+        for (const [k, label] of [
+          ["league", "League"],
+          ["market_type", "Market"],
+        ])
+          choice(k, label, [
+            ["", "All"],
+            ...[...new Set(source.map((p) => p[k]).filter(Boolean))]
+              .sort()
+              .map((v) => [v, v]),
+          ]);
+        if (!openOnly)
+          choice("result", "Result", [
+            ["", "All"],
+            ["open", "Open"],
+            ["win", "Won"],
+            ["loss", "Lost"],
+            ["push", "Push"],
+            ["void", "Void"],
+            ["half", "Half payout"],
+          ]);
+        for (const [k, title] of [
+          ["from", "From (ET)"],
+          ["to", "Through (ET)"],
+          ["query", "Team or selection"],
+        ]) {
+          const i = field(
+            title,
+            f[k] || "",
+            k === "query" ? "search" : "date",
+            bar,
+          );
+          i.oninput = () => {
+            f[k] = i.value;
+            draw();
+          };
+        }
+        button(
+          "Reset filters",
+          () => {
+            delete filters[tab];
+            return render();
+          },
+          bar,
+        );
+        const count = el("p");
+        count.setAttribute("role", "status");
+        const list = el("div");
+        list.className = "wagers";
+        function draw() {
+          list.replaceChildren();
+          const inScope = (p) =>
+            f.version === "current"
+              ? active(p)
+              : f.version === "all" || String(p.version) === f.version;
+          const eligible = source.filter(inScope).length;
+          const hidden = source.length - eligible;
+          const visible = source.filter((p) => {
+            const date = Number.isFinite(+p.placed)
+              ? dayFormat.format(p.placed)
+              : "";
+            return (
+              inScope(p) &&
+              (!f.league || p.league === f.league) &&
+              (!f.market_type || p.market_type === f.market_type) &&
+              (!f.result || f.result === (p.grade || "open")) &&
+              (!f.from || date >= f.from) &&
+              (!f.to || (date && date <= f.to)) &&
+              [p.title, p.market, p.side]
+                .join(" ")
+                .toLowerCase()
+                .includes((f.query || "").toLowerCase().trim())
+            );
+          });
+          count.textContent =
+            f.from && f.to && f.from > f.to
+              ? "Choose an end date on or after the start date."
+              : visible.length +
+                " matching wagers · Newest first · Placement times in Eastern time";
+          if (!visible.length) {
+            const box = panel(
+              list,
+              eligible
+                ? "No matches"
+                : openOnly
+                  ? "No open positions"
+                  : "No wagers for this strategy",
+            );
+            if (eligible) {
+              el(
+                "p",
+                eligible +
+                  " wagers are available before applying your filters.",
+                box,
+              );
+              button(
+                "Clear search and filters",
+                () => {
+                  filters[tab] = { version: f.version };
+                  return render();
+                },
+                box,
+              );
+            } else if (openOnly && state.positions.some(inScope)) {
+              el("p", "All wagers in this selection have settled.", box);
+              button(
+                "View wager history",
+                () => {
+                  filters[tabs[3]] = { version: f.version };
+                  tab = tabs[3];
+                  return render();
+                },
+                box,
+              );
+            } else if (f.version === "current" && state.activity) {
+              const n = state.activity.detected;
+              if (n == null) {
+                const msg = el("p", "Checking for new opportunities…", box);
+                countsFor(state)
+                  .then(() => {
+                    if (msg.isConnected) draw();
+                  })
+                  .catch(
+                    () =>
+                      (msg.textContent =
+                        "Activity unavailable. Refresh to retry."),
+                  );
+              } else {
+                el(
+                  "p",
+                  n
+                    ? n +
+                        " opportunities recorded for this strategy. None became wagers. Check Opportunity Logs for rejection reasons."
+                    : "No opportunities recorded for this strategy yet. Check that the scanner is running.",
+                  box,
+                );
+                if (state.settings.paused)
+                  el(
+                    "p",
+                    "Paper wagering is paused in Strategy Settings.",
+                    box,
+                  );
+                if (n)
+                  button(
+                    "View opportunity logs",
+                    () => {
+                      before = null;
+                      allLogs = false;
+                      tab = tabs[7];
+                      return render();
+                    },
+                    box,
+                  );
+              }
+            }
+            if (hidden) {
+              el("p", hidden + " records hidden by the strategy filter.", box);
+              button(
+                "Show all versions",
+                () => {
+                  filters[tab] = { version: "all" };
+                  return render();
+                },
+                box,
+              );
+            }
+            return;
+          }
+          let offset = 0;
+          function more() {
+            const chunk = visible.slice(offset, offset + 40);
+            offset += chunk.length;
+            for (const p of chunk) {
+              const card = el("article", null, list);
+              const info = el("div", null, card);
+              el(
+                "small",
+                [
+                  p.league,
+                  "v" + p.version,
+                  Number.isFinite(+p.placed)
+                    ? placedFormat.format(p.placed)
+                    : "Placement time unavailable",
+                ].join(" · "),
+                info,
+              );
+              el("h3", p.title, info);
+              el("div", p.side + " · " + p.market, info);
+              marketLink(p, info);
+              const stats = el("div", null, card);
+              line(stats, "Stake", usd(p.stake));
+              line(stats, "Result", p.grade || "Open");
+              line(stats, "Profit", usd(p.pnl));
+              stats.lastChild.lastChild.className = tone(p.pnl);
+              const details = el("details", null, card);
+              el("summary", "Wager details", details);
+              const { placed, ...record } = p;
+              details.ontoggle = () => {
+                if (details.open && !details.querySelector("pre"))
+                  el("pre", JSON.stringify(record, null, 2), details);
+              };
+            }
+            if (offset < visible.length) {
+              const next = button(
+                "Show more wagers (" + (visible.length - offset) + " left)",
+                () => {
+                  next.remove();
+                  more();
+                },
+                list,
+              );
+            }
+          }
+          more();
+          if (openOnly) voidControls(visible);
+        }
+        function voidControls(rows) {
+          const box = el("details", null, list);
+          el("summary", "Record an officially confirmed void", box);
+          const which = el("select", null, el("label", "Market", box));
+          for (const p of rows)
+            el(
+              "option",
+              p.id + " · " + p.title + " · " + p.market,
+              which,
+            ).value = p.id;
+          const src = field("Official void evidence URL", "", "url", box);
+          button(
+            "Record confirmed market void",
+            async () => {
+              const p = rows.find((p) => String(p.id) === which.value);
+              await api("/void", {
+                game_id: p.game_id,
+                market_id: p.market_id,
+                evidence: src.value,
+              });
+              await load();
+            },
+            box,
+          );
+        }
+        draw();
+        button("Export all versions (CSV)", () => download("positions"));
+      }
+      let allLogs = false,
+        logRequest = 0;
       async function render() {
+        const request = ++logRequest;
         main.replaceChildren();
-        notice.textContent = "";
+        notice.textContent =
+          state.activity?.invalid_decisions ||
+          state.activity?.incomplete_positions
+            ? "Some audit details could not be read. Account totals include all recorded positions. Check the server data before relying on rejection counts."
+            : "";
         for (const b of document.querySelectorAll("nav button"))
           b.setAttribute("aria-current", b.textContent === tab);
-        el("h2", tab);
+        observer?.disconnect();
+        if (tab !== tabs[0]) el("h2", tab);
         const m = state.metrics,
           c = state.settings;
         if (tab === tabs[0]) {
-          cards({
-            "Paper bankroll": "$" + fmt(m.bankroll),
-            "Available cash": "$" + fmt(m.cash),
-            "Realized profit": "$" + fmt(m.profit),
-            "Settled ROI": pct(m.roi),
-            "Win rate": pct(m.win_rate),
-            "Settled wagers": m.settled,
-            Drawdown: pct(m.current_drawdown),
-          });
-          el("h3", "Bankroll at settlement");
-          if (m.history.length) curve(m.history);
-          else el("p", "Awaiting the first settlement.");
-          el("h3", "Sport and market results");
-          table(
-            Object.entries(m.breakdown).map(([group, r]) => ({
-              group,
-              ...r,
-              ROI: pct(r.profit / r.stake),
-            })),
+          el(
+            "p",
+            "Account totals include all versions. Wager lists default to the current strategy (v" +
+              state.version +
+              ").",
           );
-          el("h3", "Rejected opportunities");
-          table(
-            Object.entries(state.rejected).map(([reason, count]) => ({
-              reason,
-              count,
-            })),
-          );
+          overview(m, c);
         }
         if (tab === tabs[1]) {
           el(
             "p",
             "Settings version " +
               state.version +
-              ". Fractions use 0.05 for 5%. A null cap disables that limit.",
+              ". Fractions use 0.05 for 5%. A blank cap disables that limit.",
           );
           const form = el("div");
           form.className = "tools";
@@ -351,8 +1490,14 @@
           const l = el("label", "Ordered rules (JSON)"),
             rules = el("textarea", null, l);
           rules.value = JSON.stringify(c.rules, null, 2);
+          if (c.profile==="all_percent_5") {
+            for(const k of ["stake","min_ev","daily_cap"]) inputs[k].readOnly=true;
+            rules.readOnly=true;
+            el("p","Legacy All +EV uses 5% of current equity, no daily limit and 20% maximum open exposure. Change profiles in Live Reader to customize selection rules.");
+          }
           const builder = el("details"),
             summary = el("summary", "Add a selection rule", builder);
+          builder.hidden=c.profile==="all_percent_5";
           const controls = el("div", null, builder);
           controls.className = "tools";
           const selectors = {};
@@ -417,33 +1562,29 @@
           button("Export configuration versions", () => download("settings"));
         }
         if ([tabs[2], tabs[3]].includes(tab)) {
-          button("Export positions", () => download("positions"));
-          table(
-            state.positions
-              .filter((p) => tab === tabs[3] || !p.grade)
-              .slice()
-              .reverse(),
-          );
-        }
-        if (tab === tabs[2] && state.positions.some((p) => !p.grade)) {
-          const which = select(
-            "Market with an officially confirmed void",
-            state.positions
-              .filter((p) => !p.grade)
-              .map((p) => p.id + " · " + p.title + " · " + p.market),
-          );
-          const src = field("Official void evidence URL", "", "url");
-          button("Record confirmed market void", async () => {
-            const p = state.positions.find(
-              (p) => p.id === parseInt(which.value),
-            );
-            await api("/void", {
-              game_id: p.game_id,
-              market_id: p.market_id,
-              evidence: src.value,
-            });
-            await load();
-          });
+          if (!state.positions) {
+            const snapshot = state;
+            const loading = el("p", "Loading wagers…");
+            if (!snapshot.pending)
+              snapshot.pending = api("/positions")
+                .then((r) => r.json())
+                .finally(() => (snapshot.pending = null));
+            const result = await snapshot.pending;
+            if (request !== logRequest || state !== snapshot) return;
+            if (result.version !== snapshot.version) {
+              loading.textContent =
+                "Strategy changed. Refresh to load the new version.";
+              return;
+            }
+            snapshot.positions = result.positions;
+            if (snapshot.activity.through !== result.activity.through) {
+              snapshot.activity = result.activity;
+              snapshot.counts = null;
+              snapshot.rejected = null;
+            }
+            loading.remove();
+          }
+          wagers(tab === tabs[2]);
         }
         if ([tabs[4], tabs[6]].includes(tab)) {
           el(
@@ -543,11 +1684,11 @@
             "Current drawdown": pct(m.current_drawdown),
             "Maximum drawdown": pct(m.max_drawdown),
             "Recovery required": pct(m.recovery),
-            "Peak open exposure": fmt(m.peak_open),
+            "Peak open exposure": usd(m.peak_open),
             "Losing wager streak": m.losing_wagers,
             "Losing game streak": m.losing_games,
-            "Worst game": fmt(m.worst_game),
-            "Worst UTC day": fmt(m.worst_day),
+            "Worst game": usd(m.worst_game),
+            "Worst UTC day": usd(m.worst_day),
           });
           el("h3", "Consecutive full-stake losses");
           table(
@@ -580,10 +1721,32 @@
         }
         if (tab === tabs[7]) {
           button("Export all opportunities", () => download("observations"));
-          const rs = await (
-            await api("/logs" + (before ? "?before=" + before : ""))
-          ).json();
-          if (tab !== tabs[7]) return;
+          const toggle = field(
+            "Include previous strategy versions",
+            "",
+            "checkbox",
+          );
+          toggle.checked = allLogs;
+          toggle.onchange = () => {
+            allLogs = toggle.checked;
+            before = null;
+            render().catch((e) => (notice.textContent = e.message));
+          };
+          const params = new URLSearchParams();
+          if (before) params.set("before", before);
+          if (!allLogs) {
+            params.set("version", state.version);
+            params.set("first", state.activity?.first_version ?? state.version);
+          }
+          const rs = await (await api("/logs?" + params)).json();
+          if (request !== logRequest) return;
+          function audit(raw) {
+            try {
+              return JSON.parse(raw);
+            } catch {
+              return { warning: "Unreadable observation metadata" };
+            }
+          }
           table(
             rs.map((r) => ({
               id: r.id,
@@ -591,8 +1754,8 @@
               market: r.market_id,
               detected: r.detected,
               version: r.version,
-              ...JSON.parse(r.decision),
-              original: JSON.parse(r.data),
+              ...audit(r.decision),
+              original: audit(r.data),
               original_grade: r.grade,
             })),
           );
@@ -608,20 +1771,96 @@
             });
         }
       }
-      async function load() {
+      let loadingAccount = false,
+        previewLabel = "";
+      function showPreview(saved) {
+        if (!saved || state || tab !== tabs[0]) return;
         try {
-          state = await (await api()).json();
+          const stamp = new Date(saved.as_of * 1000).toLocaleString();
+          main.replaceChildren();
+          observer?.disconnect();
+          overview(saved.metrics, saved.settings, true);
+          previewLabel = "Saved overview · " + stamp;
+          notice.textContent = previewLabel + " · Refreshing…";
+        } catch {
+          previewLabel = "";
+          main.replaceChildren();
+        }
+      }
+      const initialPreview = document.querySelector("#preview");
+      if (initialPreview) {
+        try {
+          showPreview(JSON.parse(initialPreview.textContent));
+        } catch {}
+        initialPreview.remove();
+      }
+      async function load() {
+        if (loadingAccount) return;
+        loadingAccount = true;
+        try {
+          if (!previewLabel)
+            notice.textContent = state
+              ? "Refreshing…"
+              : "Loading paper account…";
+          const prior = state?.version;
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 10000);
+          let next;
+          try {
+            next = await (
+              await api("?quick=true", undefined, controller.signal)
+            ).json();
+          } finally {
+            clearTimeout(timer);
+          }
+          if (
+            !(Array.isArray(next.positions) || next.positions === null) ||
+            !next.settings ||
+            !next.metrics
+          )
+            throw Error(
+              "Unexpected lab response. Restart the Parlay Guard server.",
+            );
+          if (prior !== undefined && prior !== next.version) {
+            delete filters[tabs[2]];
+            delete filters[tabs[3]];
+            before = null;
+            allLogs = false;
+          }
+          previewLabel = "";
+          state = next;
+          document.querySelector("#stamp").textContent =
+            "Updated " + new Date().toLocaleTimeString();
           await render();
         } catch (e) {
-          notice.textContent = e.message;
-          if (!state) {
+          const message =
+            e.name === "AbortError"
+              ? "Refresh timed out. Use Refresh to retry."
+              : e.message;
+          notice.textContent = previewLabel
+            ? previewLabel + " · " + message
+            : message;
+          if (e.status === 401 || e.status === 403) {
+            previewLabel = "";
+            state = undefined;
+            notice.textContent = message;
+            document.querySelector("#stamp").textContent = "";
+            observer?.disconnect();
             main.replaceChildren();
             const i = field("Paper access key", "", "password");
             button("Open lab", () => {
               key = i.value;
+              api("/preview")
+                .then((r) => r.json())
+                .then((saved) => {
+                  if (loadingAccount) showPreview(saved);
+                })
+                .catch(() => {});
               return load();
             });
           }
+        } finally {
+          loadingAccount = false;
         }
       }
       for (const name of tabs)

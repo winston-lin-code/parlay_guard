@@ -1,0 +1,1138 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Live Reader · Parlay Guard</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        background: #090f19;
+        color: #f1f6ff;
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+        --line: #28364a;
+        --mint: #64e7c6;
+        --soft: #aebfd6;
+      }
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      body {
+        max-width: 1550px;
+        margin: auto;
+        padding: 0 4vw 5rem;
+      }
+      header,
+      nav,
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        flex-wrap: wrap;
+      }
+      header,
+      .row {
+        justify-content: space-between;
+      }
+      header {
+        border-bottom: 1px solid var(--line);
+        padding: 18px 0;
+      }
+      nav {
+        font-size: 14px;
+      }
+      a,
+      .up {
+        color: var(--mint);
+      }
+      a {
+        text-underline-offset: 4px;
+      }
+      #execution.up::before {
+        content: "";
+        display: inline-block;
+        width: 9px;
+        height: 9px;
+        margin-right: 8px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        #execution.up::before { animation: heartbeat 2s ease-in-out infinite; }
+      }
+      @keyframes heartbeat { 50% { opacity: .45; } }
+      .down,
+      #error {
+        color: #ff969f;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(30px, 4vw, 46px);
+        letter-spacing: -0.05em;
+      }
+      h2 {
+        font-size: 21px;
+        letter-spacing: -0.02em;
+      }
+      h3 {
+        font-size: 17px;
+      }
+      header strong {
+        font-size: 21px;
+        letter-spacing: -0.04em;
+      }
+      small,
+      p,
+      label {
+        color: var(--soft);
+        font-size: 14px;
+      }
+      small {
+        font-size: 13px;
+      }
+      button,
+      input,
+      select {
+        background: #162336;
+        color: inherit;
+        border: 1px solid #40546e;
+        border-radius: 9px;
+        padding: 9px 12px;
+        font: inherit;
+        max-width: 100%;
+      }
+      input,
+      select {
+        color: white;
+      }
+      button,
+      summary,
+      select {
+        cursor: pointer;
+      }
+      button:hover,
+      button:focus-visible {
+        border-color: var(--mint);
+      }
+      button[aria-pressed="true"],
+      .primary {
+        background: var(--mint);
+        color: #09251c;
+        font-weight: 650;
+      }
+      label {
+        display: grid;
+        gap: 5px;
+      }
+      main {
+        display: grid;
+        gap: 18px;
+        margin-top: 22px;
+      }
+      #checks {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+        margin-top: 10px;
+      }
+      #checks > div {
+        background: #0b1421;
+        padding: 10px 12px;
+        border-radius: 10px;
+      }
+      #checks small {
+        overflow-wrap: anywhere;
+        display: block;
+        color: var(--soft);
+      }
+      #checks b::before {
+        content: "";
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        margin-right: 8px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      #checks .active {
+        color: var(--mint);
+      }
+      #checks .limited,
+      #checks .stale,
+      #checks .waiting {
+        color: #ffcb79;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        #checks .active::before {
+          animation: beacon 2s infinite;
+        }
+        @keyframes beacon {
+          50% {
+            box-shadow: 0 0 0 5px #64e7c621;
+          }
+        }
+      }
+      @media (max-width: 760px) {
+        #checks {
+          grid-template-columns: repeat(2, 1fr);
+        }
+      }
+      .tag {
+        background: #10332f;
+        color: var(--mint);
+        border-radius: 18px;
+        padding: 5px 12px;
+        font-size: 13px;
+      }
+      .grid,
+      .fields {
+        display: grid;
+        gap: 14px;
+        grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      }
+      .grid > div,
+      details,
+      article,
+      .box {
+        background: #101a29;
+        border: 1px solid var(--line);
+        border-radius: 15px;
+        padding: 18px;
+      }
+      .grid strong {
+        display: block;
+        font-size: clamp(22px, 2.4vw, 32px);
+        letter-spacing: -0.04em;
+      }
+      details[open] summary,
+      .fields {
+        margin-bottom: 16px;
+      }
+      summary {
+        font-weight: 650;
+      }
+      .scroll {
+        overflow: auto;
+        max-height: 58vh;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+      }
+      table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+        font-size: 14px;
+        text-align: right;
+        white-space: nowrap;
+      }
+      td,
+      th {
+        padding: 11px 13px;
+        border-bottom: 1px solid var(--line);
+        background: #101a29;
+      }
+      th {
+        background: #19283c;
+        color: #ccdaec;
+        position: sticky;
+        top: 0;
+        z-index: 2;
+      }
+      tr:hover td {
+        background: #1a293b;
+      }
+      tr > :first-child {
+        position: sticky;
+        left: 0;
+        text-align: left;
+        z-index: 1;
+      }
+      thead tr > :first-child {
+        z-index: 3;
+      }
+      tbody tr > :first-child {
+        font-weight: 600;
+      }
+      .league {
+        color: #91bafa;
+        margin-right: 10px;
+        font-size: 12px;
+      }
+      #feed {
+        display: grid;
+        gap: 12px;
+        grid-template-columns: repeat(auto-fit, minmax(min(385px, 100%), 1fr));
+      }
+      article {
+        display: grid;
+        gap: 9px;
+        overflow-wrap: anywhere;
+      }
+      article .row {
+        border-top: 1px solid var(--line);
+        padding-top: 8px;
+      }
+      #settings fieldset {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        margin: 12px 0;
+      }
+      legend {
+        color: var(--mint);
+        font-weight: bold;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 660px) {
+        .grid,
+        .fields {
+          grid-template-columns: 1fr 1fr;
+          gap: 10px;
+        }
+        .grid > div,
+        details,
+        article {
+          padding: 12px;
+        }
+        input,
+        select {
+          font-size: 16px;
+          width: 100%;
+          padding: 9px 5px;
+        }
+        td,
+        th {
+          padding: 10px 8px;
+        }
+        tr > :first-child {
+          white-space: normal;
+          min-width: 138px;
+          max-width: 155px;
+        }
+        .league {
+          display: block;
+        }
+        nav {
+          gap: 10px;
+        }
+        .row {
+          gap: 10px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>Parlay Guard</strong>
+      <nav>
+        <a href="/adaptive-lab">Strategy Lab</a
+        ><a href="/inplay?legacy=1">Scanner &amp; WCBB history</a
+        ><a href="/paper-ev">Legacy accounts</a>
+      </nav>
+    </header>
+    <main>
+      <div class="row">
+        <div>
+          <h1>Live Reader</h1>
+          <span class="tag">Adaptive · Paper results</span>
+        </div>
+        <div>
+          <p id="stamp" role="status">Checking saved results…</p>
+          <small id="scan"></small>
+        </div>
+        <button id="refresh">Refresh</button>
+      </div>
+      <section class="box" aria-label="Real money execution">
+        <div class="row">
+          <strong>Polymarket US · Real money</strong>
+          <strong id="execution" role="status">Checking executor…</strong>
+        </div>
+        <p id="heartbeat"></p>
+        <p id="realOrders"></p>
+        <small>Local executor records only. Scanner activity and paper wagers below do not confirm real orders.</small>
+      </section>
+      <section class="box" aria-label="Live scanner activity">
+        <div class="row">
+          <strong id="signal" role="status">Checking live scanners…</strong>
+          <small>Latest pass per league · before strategy filters</small>
+        </div>
+        <div id="checks"></div>
+      </section>
+      <p id="error" role="alert"></p>
+      <form id="unlock" hidden>
+        <label>Paper access key<input type="password" id="key" /></label
+        ><button>Open reader</button>
+      </form>
+      <div class="row">
+        <label
+          >Strategy version<select id="version">
+            <option value="">Current</option>
+          </select></label
+        >
+        <p id="policy"></p>
+      </div>
+      <details id="timing" open>
+        <summary>Entry timing &amp; wager type</summary>
+        <div class="fields" id="timingFields">
+          <label>Results<select id="timingSource"><option value="real">Real fills</option><option value="paper">Paper wagers</option></select></label>
+          <label>Compare<select id="timingGroup"><option value="phase">Pregame vs live</option><option value="period">Quarter / half</option><option value="window">Time within period</option><option value="category">Wager type</option><option value="cross" selected>Period × type</option><option value="detail">Time × type</option></select></label>
+        </div>
+        <p id="timingState" role="status">Loading timing records…</p>
+        <div class="scroll" tabindex="0" id="timingTable" hidden>
+          <table>
+            <thead><tr><th>Entry</th><th>League</th><th>Type</th><th>Total</th><th>Pending</th><th>Settled</th><th>W–L</th><th>Win rate</th><th>Settled stake</th><th>Net</th><th>ROI</th></tr></thead>
+            <tbody id="timingRows"></tbody>
+          </table>
+        </div>
+        <small>Timing uses the signal clock. Early, middle and late split each regulation period into thirds. Pregame uses time until scheduled start. Real results use exchange position cost and realized P&amp;L. Pending includes unverified settlements. Small samples are exploratory. Filters in this panel are independent.</small>
+      </details>
+      <details>
+        <summary>League settings &amp; stake limits</summary>
+        <p>
+          Editing the current account. Custom rules use the Lab exclusions and
+          minimum EV. Reversals are experimental.
+        </p>
+        <form id="settings">
+          <label
+            >Strategy profile
+            <select id="sizing" name="profile">
+              <option value="adaptive">Adaptive · custom rules</option>
+              <option value="all_percent_5">
+                Legacy All +EV · 5% bankroll
+              </option>
+            </select>
+          </label>
+          <p id="legacy-note" hidden>
+            Uses 5% of current equity at cost, with 20% maximum open exposure.
+            Saving clears Lab selection rules and enables every original side
+            with positive screened EV. Your league, phase and game limits still
+            apply. No daily limit. A running executor stops when you save a new
+            version.
+          </p>
+          <div id="capital" class="fields"></div>
+          <div id="leagues"></div>
+          <button class="primary">Save as new version</button
+          ><small id="saved"></small>
+        </form>
+      </details>
+      <details>
+        <summary>Filter performance and wagers</summary>
+        <form id="filters">
+          <div class="fields" id="criteria"></div>
+          <p>
+            Probability and screened EV use the original selection. Entry price
+            uses the executed side. Dates use Eastern time. Settlement status
+            applies to wagers only.
+          </p>
+          <button class="primary">Apply filters</button>
+          <button type="button" id="clear">Clear filters</button>
+        </form>
+      </details>
+      <div class="grid" id="cards"></div>
+      <div class="row">
+        <h2>League &amp; wager type</h2>
+        <nav>
+          <label
+            >Sort by<select id="sort">
+              <option value="total">Sample size</option>
+              <option value="roi">ROI</option>
+              <option value="win_rate">Win rate</option>
+              <option value="profit">Net profit</option>
+            </select></label
+          ><button id="direction">Descending</button>
+        </nav>
+      </div>
+      <div class="scroll" tabindex="0">
+        <table>
+          <thead id="head"></thead>
+          <tbody id="body"></tbody>
+        </table>
+      </div>
+      <p>
+        Win rate uses wins and losses only. ROI includes all settled stakes,
+        including refunded pushes and voids. Drawdown is the largest
+        peak-to-trough decline in realized profit for that group. Small samples
+        are exploratory.
+      </p>
+      <div class="row">
+        <h2>Activity</h2>
+        <nav>
+          <button id="bets" aria-pressed="true">Paper wagers</button
+          ><button id="reject" aria-pressed="false">Rejections</button>
+        </nav>
+      </div>
+      <div id="feed"></div>
+      <nav>
+        <button id="newest" hidden>Newest</button
+        ><button id="older" hidden>Older</button>
+      </nav>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      function node(parent, tag, text, cls = "") {
+        const n = document.createElement(tag);
+        if (text != null) n.textContent = text;
+        n.className = cls;
+        parent.append(n);
+        return n;
+      }
+      const usd = (n) =>
+          n == null
+            ? "N/A"
+            : n.toLocaleString("en-US", { style: "currency", currency: "USD" }),
+        pct = (n) => (n == null ? "N/A" : (100 * n).toFixed(1) + "%"),
+        price = (n) => (n == null ? "N/A" : n.toFixed(3)),
+        tone = (n) => (n > 0 ? "up" : n < 0 ? "down" : ""),
+        stamp = (s) =>
+          new Date(s).toLocaleString("en-US", {
+            timeZone: "America/New_York",
+            timeZoneName: "short",
+          });
+      function input(parent, name, label, type, value) {
+        const l = node(parent, "label", label),
+          n = node(l, Array.isArray(type) ? "select" : "input");
+        n.name = name;
+        if (Array.isArray(type)) {
+          for (const opt of type) {
+            const o = node(n, "option", opt || "All");
+            o.value = opt;
+          }
+        } else {
+          n.type = type;
+          if (type === "number") n.step = "any";
+        }
+        n.value = value ?? "";
+        return n;
+      }
+      const labels = ["NBA", "CBB", "WCBB", "NFL"];
+      for (const [k, l, t] of [
+        ["sport", "Sport", ["", "Basketball", "Football"]],
+        ["league", "League", ["", ...labels]],
+        [
+          "market",
+          "Original market",
+          ["", "Moneyline", "Spread", "Over", "Under"],
+        ],
+        ["source", "Selection", ["", "natural", "reversed"]],
+        ["phase", "Phase", ["", "pregame", "live"]],
+        [
+          "period",
+          "Period",
+          [
+            "",
+            "Pre",
+            "H1",
+            "H2",
+            "Q1",
+            "Q2",
+            "Q3",
+            "Q4",
+            "OT",
+            "HT",
+            "Unknown",
+          ],
+        ],
+        [
+          "status",
+          "Settlement",
+          ["", "pending", "win", "loss", "push", "void", "half"],
+        ],
+      ])
+        input($("criteria"), k, l, t);
+      for (const [k, l] of [
+        ["probability", "Model probability %"],
+        ["ev", "Screened EV %"],
+        ["price", "Price ($)"],
+        ["day", "Placed (ET)"],
+      ]) {
+        for (const suffix of ["min", "max"])
+          input(
+            $("criteria"),
+            k + "_" + suffix,
+            l + " " + suffix,
+            k === "day" ? "date" : "number",
+          );
+      }
+      let last,
+        auth = "",
+        before = "",
+        feed = "wagers",
+        sortDir = -1,
+        filter = {},
+        seq = 0,
+        editingVersion,
+        busy = false;
+      const columns = {
+        total: "Wagers",
+        pending: "Pending",
+        settled: "Settled",
+        wins: "W",
+        losses: "L",
+        pushes: "Push",
+        voids: "Void",
+        half: "Half payout",
+        win_rate: "Win rate",
+        roi: "ROI",
+        profit: "Net profit",
+        staked: "Staked",
+        avg_price: "Avg price",
+        streak: "Loss streak",
+        drawdown: "Max drawdown",
+      };
+      const header = node($("head"), "tr");
+      for (const label of ["League / type", ...Object.values(columns)])
+        node(header, "th", label);
+      function renderStats() {
+        if (!last) return;
+        const key = $("sort").value,
+          rows = last.stats
+            .slice()
+            .sort((a, b) =>
+              a[key] == null
+                ? Number(b[key] != null)
+                : b[key] == null
+                  ? -1
+                  : sortDir * (a[key] - b[key]),
+            );
+        $("body").replaceChildren();
+        for (const r of rows) {
+          const tr = node($("body"), "tr"),
+            td = node(tr, "td");
+          node(td, "span", r.league, "league");
+          td.append(r.category);
+          for (const k of Object.keys(columns)) {
+            const val = r[k],
+              format = {
+                win_rate: pct,
+                roi: pct,
+                profit: usd,
+                staked: usd,
+                avg_price: price,
+                drawdown: usd,
+              }[k];
+            node(
+              tr,
+              "td",
+              format ? format(val) : (val ?? "N/A"),
+              ["profit", "roi"].includes(k) ? tone(val) : "",
+            );
+          }
+        }
+        const sum = (k) => rows.reduce((a, r) => a + (r[k] ?? 0), 0),
+          decided = sum("wins") + sum("losses");
+        $("cards").replaceChildren();
+        for (const [name, val] of [
+          ["Wagers", sum("total")],
+          ["Pending", sum("pending")],
+          ["Net profit", usd(sum("settled") ? sum("profit") : null)],
+          ["Win rate", pct(decided ? sum("wins") / decided : null)],
+          ["Staked", usd(sum("staked"))],
+        ]) {
+          const box = node($("cards"), "div");
+          node(box, "small", name);
+          node(
+            box,
+            "strong",
+            val,
+            name === "Net profit" ? tone(sum("profit")) : "",
+          );
+        }
+      }
+      function renderFeed() {
+        $("feed").replaceChildren();
+        if (!last.feed.length)
+          node(
+            $("feed"),
+            "p",
+            feed === "rejected" && filter.status
+              ? "Clear settlement status to see rejections."
+              : "No matching records for this version.",
+          );
+        for (const p of last.feed) {
+          const a = node($("feed"), "article");
+          node(
+            a,
+            "small",
+            [p.league, "v" + p.version, stamp(p.placed), p.period, p.clock]
+              .filter(Boolean)
+              .join(" · "),
+          );
+          node(a, "h3", p.title);
+          node(a, "p", p.market);
+          node(
+            a,
+            "strong",
+            p.original +
+              " → " +
+              (p.selection || "Unavailable") +
+              " · " +
+              p.rule,
+            p.rule.includes("reversal") ? "up" : "",
+          );
+          node(
+            a,
+            "small",
+            "Original probability " + pct(p.probability) + " · EV " + pct(p.ev),
+          );
+          node(
+            a,
+            "small",
+            "Selected probability " +
+              pct(p.selected_probability) +
+              " · EV " +
+              pct(p.selected_ev),
+          );
+          if (p.profile === "all_percent_5")
+            node(
+              a,
+              "small",
+              "Legacy All +EV · 5% of " +
+                usd(p.equity) +
+                " equity · Target " +
+                usd(Math.floor((p.proposed + 1e-9) * 100) / 100),
+            );
+          const r = node(a, "div", null, "row");
+          if (p.reason)
+            node(r, "b", "Rejected · " + p.reason.replaceAll("_", " "), "down");
+          else {
+            node(r, "span", usd(p.stake) + " at $" + price(p.entry));
+            node(r, "b", p.status + " · " + usd(p.pnl), tone(p.pnl));
+          }
+          if (p.url) {
+            const link = node(a, "a", "View on Polymarket");
+            link.href = p.url;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+          }
+        }
+        $("older").hidden = !last.more;
+        $("newest").hidden = !before;
+      }
+      function configure() {
+        const c = last.settings;
+        $("policy").textContent =
+          "Viewing v" +
+          last.version +
+          " · " +
+          (last.version === last.latest
+            ? c.profile === "all_percent_5"
+              ? "Legacy All +EV · 5% bankroll"
+              : "Current strategy"
+            : "Archived strategy") +
+          (c.paused ? " · Account paused" : "");
+        if (editingVersion === last.latest) return;
+        editingVersion = last.latest;
+        $("sizing").value = c.profile || "adaptive";
+        $("capital").replaceChildren();
+        $("leagues").replaceChildren();
+        for (const [k, t] of [
+          ["start", "Starting balance ($)"],
+          ["stake", "Stake %"],
+          ["game_cap", "Game cap %"],
+          ["daily_cap", "Daily cap % · blank for none"],
+        ]) {
+          input(
+            $("capital"),
+            k,
+            t,
+            "number",
+            c[k] == null ? "" : k === "start" ? c[k] : +(c[k] * 100).toFixed(6),
+          );
+        }
+        for (const league of labels) {
+          const group = node($("leagues"), "fieldset", null, "fields");
+          node(group, "legend", league);
+          for (const [k, v] of Object.entries(c.reader[league])) {
+            input(
+              group,
+              league + k,
+              {
+                enabled: "Enabled",
+                first_half: "First half only",
+                pregame: "Allow pregame",
+              }[k] || k,
+              typeof v === "boolean"
+                ? ["Yes", "No"]
+                : ["enable", "exclude", "reverse"],
+              typeof v === "boolean" ? (v ? "Yes" : "No") : v,
+            );
+          }
+        }
+      }
+      function profileControls(reset = false) {
+        const legacy = $("sizing").value === "all_percent_5";
+        const form = $("settings").elements;
+        $("legacy-note").hidden = !legacy;
+        form.stake.readOnly = legacy;
+        form.daily_cap.readOnly = legacy;
+        if (legacy) {
+          form.stake.value = "5";
+          form.daily_cap.value = "";
+        }
+        for (const league of labels)
+          for (const kind of ["moneyline", "spread", "over", "under"]) {
+            const el = form[league + kind];
+            el.disabled = legacy;
+            if (legacy) el.value = "enable";
+            else if (reset) el.value = last.settings.reader[league][kind];
+          }
+      }
+      $("sizing").onchange = () => profileControls(true);
+      async function request(path, body) {
+        const r = await fetch("/api/adaptive/" + path, {
+          method: body ? "POST" : "GET",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json", "x-paper-key": auth },
+          body: body ? JSON.stringify(body) : undefined,
+          signal: AbortSignal.timeout(12000),
+        });
+        if (!r.ok) {
+          if ([401, 403].includes(r.status)) $("unlock").hidden = false;
+          throw Error(
+            (await r.json().catch(() => ({}))).detail ||
+              "Request failed " + r.status,
+          );
+        }
+        return r.json();
+      }
+      const timingLeague = input($("timingFields"), "timingLeague", "League", ["", ...labels]);
+      const timingType = input($("timingFields"), "timingType", "Wager type", [""]);
+      const timingPeriod = input($("timingFields"), "timingPeriod", "Period", [""]);
+      let timingData, timingSeq = 0;
+      function drawTiming() {
+        if (!timingData) return;
+        const {groups, sync, unmatched, missing, version, real} = timingData;
+        const mode = $("timingGroup").value, rows = new Map();
+        for (const g of groups) {
+          if ((timingLeague.value && timingLeague.value !== g.league) ||
+              (timingType.value && timingType.value !== g.category) ||
+              (timingPeriod.value && timingPeriod.value !== g.period)) continue;
+          const entry = mode === "phase" ? (g.period === "Pregame" ? "Pregame" : "Live")
+            : mode === "category" ? (timingPeriod.value || "All times")
+            : ["detail","window"].includes(mode) ? g.period + " · " + g.window : g.period;
+          const type = ["detail","cross","category"].includes(mode) ? g.category : timingType.value || "All types";
+          const key = JSON.stringify([entry,g.league,type]);
+          if (!rows.has(key)) rows.set(key,{entry,league:g.league,type});
+          const row = rows.get(key);
+          for (const k of ["total","settled","wins","losses","profit","stake"])
+            row[k] = (row[k] || 0) + g[k];
+        }
+        const body = $("timingRows");
+        body.replaceChildren();
+        $("timingTable").hidden = !rows.size;
+        const info = [real ? "Real fills" : "Paper wagers", "v"+version];
+        if (missing) info.push("Local order ledger unavailable");
+        else if (!rows.size) info.push(groups.length ? "No matching entries" : real ? "No matched confirmed fills" : "No wagers");
+        if (unmatched) info.push(unmatched+" fills without matching signal");
+        if (real && sync) info.push("Results checked "+stamp(sync.checked), sync.errors+" check errors");
+        else if (real && groups.length) info.push("Awaiting exchange result sync");
+        $("timingState").textContent = info.join(" · ");
+        for (const r of [...rows.values()].sort((a,b)=>b.settled-a.settled || b.total-a.total)) {
+          const tr = node(body,"tr"), n = r.wins+r.losses;
+          for (const v of [r.entry,r.league,r.type,r.total,r.total-r.settled,r.settled,
+              r.wins+"–"+r.losses,pct(n ? r.wins/n : null),usd(r.settled ? r.stake : null)]) node(tr,"td",v);
+          node(tr,"td",usd(r.settled ? r.profit : null),tone(r.profit));
+          node(tr,"td",pct(r.stake ? r.profit/r.stake : null),tone(r.profit));
+        }
+      }
+      async function loadTiming(reset=false) {
+        const id = ++timingSeq;
+        if (reset) {
+          timingData = null;
+          $("timingRows").replaceChildren();
+          $("timingTable").hidden = true;
+          $("timingState").textContent = "Loading timing records…";
+        }
+        if (!last || document.hidden || !$("timing").open) return;
+        const version = Number($("version").value || last.latest), source = $("timingSource").value;
+        try {
+          const data = await request("reader/timing?version="+version+"&source="+source);
+          if (id !== timingSeq) return;
+          timingData = {...data,version,real:source==="real"};
+          for (const [el,k] of [[timingType,"category"],[timingPeriod,"period"]]) {
+            const previous = el.value;
+            const keys = [...new Set(data.groups.map(g=>g[k]))].sort();
+            el.replaceChildren(new Option("All",""),...keys.map(s=>new Option(s,s)));
+            el.value = keys.includes(previous) ? previous : "";
+          }
+          drawTiming();
+        } catch {
+          if (id !== timingSeq) return;
+          timingData = null;
+          $("timingTable").hidden = true;
+          $("timingState").textContent = "Timing unavailable · check dashboard server version";
+        }
+      }
+      $("timingFields").onchange = e => e.target === $("timingSource") ? loadTiming(true) : drawTiming();
+      $("timing").ontoggle = () => loadTiming(true);
+      setInterval(()=>loadTiming(),30000);
+      let activity = null,
+        received = 0,
+        polling = false;
+      function drawExecutor(elapsed) {
+        const status = $("execution"), hb = activity?.executor;
+        const age = hb?.age == null ? null : hb.age + elapsed;
+        const fresh = age !== null && age < 30;
+        let message = activity?.execution || "Executor status unavailable";
+        if (hb) {
+          message = (fresh ? "Watching for new wagers" : "Heartbeat stale · status unknown") +
+            " · v" + hb.version;
+          if (hb.unconfirmed) message += " · Real order unconfirmed · check Polymarket US";
+        } else if (elapsed >= 30) {
+          message = "Executor status unavailable · refresh needed";
+        }
+        if (status.textContent !== message) status.textContent = message;
+        status.className = fresh && !hb.unconfirmed ? "up" : "down";
+        $("heartbeat").textContent = age === null ? "" :
+          "Last executor heartbeat " + age + "s ago · Only new reader acceptances are eligible";
+      }
+      function drawChecks() {
+        drawExecutor(Math.floor((performance.now() - received) / 1000));
+        const grid = $("checks"),
+          signal = $("signal");
+        if (!activity) {
+          grid.replaceChildren();
+          signal.textContent = "Scanner status unavailable";
+          return;
+        }
+        const elapsed = Math.floor((performance.now() - received) / 1000);
+        const states = [];
+        for (const league of labels) {
+          const check = activity[league];
+          const age = check.age == null ? null : check.age + elapsed;
+          const state =
+            elapsed >= 30 || (age >= 60 && check.state !== "stopped")
+              ? "stale"
+              : check.state;
+          const box = grid.children[states.length] || node(grid, "div");
+          const badge = box.firstElementChild || node(box, "b");
+          const detail = box.children[1] || node(box, "small");
+          const disabled = last?.settings.reader[league].enabled === false;
+          const status = disabled ? "disabled" : state;
+          states.push(status);
+          badge.className = status;
+          badge.textContent =
+            league +
+            " · " +
+            {
+              active: "Scanning",
+              starting: "Starting",
+              waiting: "Waiting for feed",
+              limited: check.selections ? "Partial scan" : "Scan warning",
+              stale: "Delayed",
+              stopped: "Stopped",
+              disabled: "Off",
+            }[status];
+          const reason = box.children[2] || node(box, "small", "", "limited");
+          reason.textContent =
+            status === "limited" ? (check.warnings || []).join(" · ") : "";
+          reason.hidden = !reason.textContent;
+          if (disabled) detail.textContent = "Entries disabled";
+          else if (state === "stopped") detail.textContent = "Scanner offline";
+          else if (age == null) detail.textContent = "No check yet";
+          else {
+            const when =
+              age < 60 ? age + "s ago" : Math.floor(age / 60) + "m ago";
+            detail.textContent =
+              when +
+              " · " +
+              check.selections +
+              (check.selections === 1 ? " selection" : " selections");
+          }
+        }
+        const enabled = states.filter((x) => x !== "disabled");
+        const active = enabled.filter((x) => x === "active").length;
+        const title = last?.settings.paused
+          ? "Paper entries paused"
+          : !enabled.length
+            ? "All leagues disabled"
+            : active
+              ? "Scanning for wagers · " +
+                active +
+                "/" +
+                enabled.length +
+                " leagues active"
+              : enabled.every((s) => s === "stopped")
+                ? "Live scanners stopped"
+                : enabled.includes("stale")
+                  ? "Live scans delayed"
+                  : enabled.includes("limited")
+                    ? "Check live feeds"
+                    : "Waiting for live scans";
+        if (signal.textContent !== title) signal.textContent = title;
+      }
+      async function checkActivity() {
+        if (document.hidden || polling || !$("unlock").hidden) return;
+        polling = true;
+        try {
+          activity = await request("reader/activity");
+          const orders = activity.v2_orders;
+          $("realOrders").textContent = orders
+            ? `V2 · ${orders.attempts} recorded attempts · ${orders.filled} confirmed fills`
+            : "V2 counts unavailable · check dashboard server version";
+          received = performance.now();
+        } catch {
+          activity = null;
+          $("realOrders").textContent = "";
+        } finally {
+          polling = false;
+          drawChecks();
+        }
+      }
+      async function refresh(poll = false) {
+        if (poll && (busy || before || document.hidden || !$("unlock").hidden))
+          return;
+        const id = ++seq;
+        busy = true;
+        const args = new URLSearchParams({
+          ...filter,
+          version: $("version").value,
+          feed,
+          before,
+        });
+        if (poll && last && !$("error").textContent)
+          args.set("since", last.revision);
+        try {
+          const data = await request("reader?" + args);
+          if (id !== seq) return;
+          $("stamp").textContent = "Updated " + stamp(Date.now());
+          $("error").textContent = "";
+          $("unlock").hidden = true;
+          if (data.unchanged) return;
+          last = data;
+          if (activity) drawChecks();
+          $("scan").textContent = data.updated
+            ? "Last recorded activity " + stamp(data.updated)
+            : "Waiting for the first adaptive observation";
+          const selected = $("version").value;
+          $("version").replaceChildren(
+            new Option("Current · v" + data.latest, ""),
+          );
+          data.versions.forEach((v) =>
+            $("version").add(new Option("v" + v, v)),
+          );
+          $("version").value = selected;
+          if (!timingData || timingData.version !== Number(selected || last.latest)) loadTiming(true);
+          const changed = editingVersion !== data.latest;
+          configure();
+          if (changed) profileControls();
+          renderStats();
+          renderFeed();
+        } catch (e) {
+          if (id === seq) $("error").textContent = e.message;
+        } finally {
+          if (id === seq) busy = false;
+        }
+      }
+      $("settings").onsubmit = async (e) => {
+        e.preventDefault();
+        if (!last) return;
+        const c = structuredClone(last.settings),
+          values = new FormData(e.target);
+        c.profile = values.get("profile");
+        const legacy = c.profile === "all_percent_5";
+        if (legacy) {
+          c.rules = [];
+          c.min_ev = 0;
+        }
+        for (const k of ["start", "stake", "game_cap", "daily_cap"])
+          c[k] =
+            values.get(k) === ""
+              ? null
+              : Number(values.get(k)) / (k === "start" ? 1 : 100);
+        for (const l of labels)
+          for (const [k, v] of Object.entries(c.reader[l]))
+            c.reader[l][k] =
+              typeof v === "boolean"
+                ? values.get(l + k) === "Yes"
+                : legacy
+                  ? "enable"
+                  : values.get(l + k);
+        try {
+          await request("settings", { ...c, expected_version: editingVersion });
+          $("version").value = "";
+          before = "";
+          $("saved").textContent = " Saved";
+          await refresh();
+        } catch (e) {
+          $("error").textContent = e.message;
+        }
+      };
+      $("unlock").onsubmit = (e) => {
+        e.preventDefault();
+        auth = $("key").value;
+        $("key").value = "";
+        refresh();
+      };
+      $("refresh").onclick = () => {
+        refresh();
+        checkActivity();
+      };
+      $("sort").onchange = renderStats;
+      $("direction").onclick = () => {
+        sortDir *= -1;
+        $("direction").textContent = sortDir === 1 ? "Ascending" : "Descending";
+        renderStats();
+      };
+      $("filters").onsubmit = (e) => {
+        e.preventDefault();
+        filter = {};
+        for (const [k, v] of new FormData(e.target))
+          if (v !== "")
+            filter[k] = /^(ev|probability)_/.test(k) ? Number(v) / 100 : v;
+        before = "";
+        refresh();
+      };
+      $("clear").onclick = () => {
+        $("filters").reset();
+        filter = {};
+        before = "";
+        refresh();
+      };
+      $("version").onchange = () => {
+        loadTiming(true);
+        before = "";
+        refresh();
+      };
+      $("older").onclick = () => {
+        before = last.feed.at(-1).id;
+        refresh();
+      };
+      $("newest").onclick = () => {
+        before = "";
+        refresh();
+      };
+      for (const [id, value] of [
+        ["bets", "wagers"],
+        ["reject", "rejected"],
+      ])
+        $(id).onclick = () => {
+          feed = value;
+          before = "";
+          $("bets").setAttribute("aria-pressed", feed === "wagers");
+          $("reject").setAttribute("aria-pressed", feed === "rejected");
+          refresh();
+        };
+      if (location.hash === "#settings")
+        $("settings").closest("details").open = true;
+      refresh();
+      checkActivity();
+      setInterval(checkActivity, 5000);
+      setInterval(() => {
+        if (activity && !document.hidden) drawChecks();
+      }, 1000);
+      document.addEventListener("visibilitychange", checkActivity);
+      setInterval(() => refresh(true), 15000);
+    </script>
+  </body>
+</html>

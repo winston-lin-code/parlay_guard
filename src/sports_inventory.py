@@ -24,7 +24,7 @@ PAST = timedelta(hours=18)
 AHEAD = timedelta(hours=36)
 MAX_PAGES = 100
 COLLEGE_SERIES = {data["series"]: sport for sport, data in LEAGUES.items()}
-COLLEGE_FIELDS = ("id", "question", "outcomes", "clobTokenIds", "line", "sportsMarketType",
+COLLEGE_FIELDS = ("id", "slug", "conditionId", "question", "outcomes", "clobTokenIds", "line", "sportsMarketType",
                   "feesEnabled", "feeSchedule", "gameStartTime", "description")
 
 

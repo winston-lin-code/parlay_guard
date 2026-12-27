@@ -31,6 +31,10 @@ STRATEGIES = (
     {"id": "tiers_kelly", "label": "Confidence × EV · weighted Kelly", "description": "Quarter-Kelly scaled by confidence×EV tier, with 0.5%/1%/2%/3% tier caps.", "mode": "tier_kelly", "min_ev": 0},
 )
 INDEX = {s["id"]: s for s in STRATEGIES}
+# Reader-only variant. Never run a second copy in the parallel legacy wallets.
+LEGACY_FIVE = dict(INDEX["all_percent"], id="all_percent_5", fraction=.05,
+                   trade_limit=.05, label="All +EV · 5% bankroll",
+                   description="Positive screened EV with 5% of current equity at cost.")
 COLUMNS = (
     "strategy_id", "opportunity_key", "event", "sport", "league", "title",
     "market", "market_type", "side", "source", "phase", "quote_utc", "opened_utc",
@@ -110,7 +114,7 @@ def proposed_stake(strategy, row, equity):
     if mode == "flat":
         raw = 2.0
     elif mode == "percent":
-        raw = equity * .01
+        raw = equity * strategy.get("fraction", .01)
     elif mode == "kelly_initial":
         basis = BASE
         raw = quarter * basis
@@ -128,11 +132,11 @@ def proposed_stake(strategy, row, equity):
         profile_cap = (.005, .01, .02, .03)[index] * equity
     else:
         raise ValueError("Unsupported paper strategy")
-    # All strategies share a maximum of 3% per trade; individual profiles may use less.
+    trade_cap = equity * strategy.get("trade_limit", .03)
     return {"tier": level, "mode": mode, "kelly_full": full, "kelly_quarter": quarter,
             "kelly_weight": weight, "bankroll_basis": basis, "before_caps": raw,
-            "profile_cap": profile_cap, "global_cap": .03 * equity,
-            "proposed": min(raw, .03 * equity, profile_cap if profile_cap is not None else raw)}
+            "profile_cap": profile_cap, "global_cap": trade_cap,
+            "proposed": min(raw, trade_cap, profile_cap if profile_cap is not None else raw)}
 
 
 def stake_breakdown(strategy, row, equity, cash, used_today, open_cost):
@@ -195,14 +199,20 @@ def _day_stake(rows, now):
                if paper_ev.timestamp(r["opened_utc"]).astimezone(paper_ev.EASTERN).date() == date)
 
 
-def tick(snapshot, path=None, now=None):
+def tick(snapshot, path=None, now=None, *, exclude_reader=False):
     """Record each currently available distinct positive-EV pick once per strategy.
 
     Independent simulated wallets; one transaction atomically covers all strategies.
     No exchange clients or network calls. Data must already be fresh and modeled.
     """
     now = now or datetime.now(timezone.utc)
-    opportunities = sorted(paper_ev.candidates(snapshot, now),
+    candidates = paper_ev.candidates(snapshot, now)
+    if exclude_reader:
+        covered = {g["event"] for g in snapshot.get("sports", {}).get("games", [])
+                   if g.get("college") == "mbb" or g.get("pro") == "nfl"}
+        candidates = [r for r in candidates if r["event"] not in covered and
+                      r["league"].upper() not in ("NBA","NFL","WCBB","CBB","MBB","NCAAB","NCAAW","COLLEGE BASKETBALL")]
+    opportunities = sorted(candidates,
                            key=lambda r: (r["quote_utc"], r["key"]))
     inserted = 0
     with connect(path) as db:
@@ -349,3 +359,4 @@ def csv_export(path=None):
     writer.writeheader()
     writer.writerows(rows)
     return output.getvalue()
+

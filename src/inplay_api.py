@@ -3,6 +3,7 @@
 import os
 import re
 import sqlite3
+import logging as log
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -10,11 +11,11 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from . import adaptive_lab
-from .adaptive_api import router as lab_router
+from .adaptive_api import router as lab_router, warm_overview, private
 from .inplay_scan import MAX_AGE, SCORING_MARKETS, scan_catalog, scan_opportunities, utc
 
 from .sports_inventory import scan_sports_events
@@ -94,6 +95,9 @@ class ScanState:
         self.lock = threading.Lock()
         self.stop = threading.Event()
         self.workers = []
+        self.reader_checks = {}
+        self.reader_warnings = {}
+        self.reader_started = None
         self.snapshot = {"updated_utc": None, "coverage": {}, "opportunities": [], "warnings": []}
         self.catalog = {"cataloged": 0, "open_order_books": 0, "status": "waiting"}
         self.sports = {"status": "waiting", "games": []}
@@ -115,7 +119,11 @@ class ScanState:
 
     def start(self):
         self.stop.clear()
-        tasks = ((self.adaptive_settlement_loop,), (self.live_loop,), (self.catalog_loop,), (self.sports_loop,), (self.college_loop,),
+        with self.lock:
+            self.reader_started = time.monotonic()
+            self.reader_checks.clear()
+            self.reader_warnings.clear()
+        tasks = ((self.overview_loop,), (self.adaptive_settlement_loop,), (self.live_loop,), (self.catalog_loop,), (self.sports_loop,), (self.college_loop,),
                  (self.board_loop,), (self.score_loop,), (self.halftime_loop,), (self.pro_halftime_loop,),
                  (self.wcbb_loop,), (self.wcbb_settlement_loop,), (self.cs2_loop,),
                  (self.league_live_loop, "nfl", scan_nfl),
@@ -138,11 +146,23 @@ class ScanState:
             worker.join(timeout=1)
         self.workers.clear()
 
+    def overview_loop(self):
+        while not self.stop.is_set():
+            warm_overview()
+            self.stop.wait(60)
+
     def adaptive_settlement_loop(self):
+        print(f"Adaptive paper database: {adaptive_lab.database_path().absolute()} "
+              f"(SQLite {sqlite3.sqlite_version})", flush=True)
         while not self.stop.is_set():
             try:
                 adaptive_lab.settle_finals()
-            except (OSError, sqlite3.Error, ValueError, KeyError) as exc:
+            except sqlite3.Error as exc:
+                log.getLogger(__name__).exception(
+                    "Adaptive paper settlement unavailable [%s]",
+                    getattr(exc, "sqlite_errorname", type(exc).__name__),
+                )
+            except (OSError, ValueError, KeyError) as exc:
                 print(f"Adaptive paper settlement unavailable: {type(exc).__name__}", flush=True)
             self.stop.wait(paper_auto_settlement.POLL_SECONDS)
 
@@ -151,7 +171,7 @@ class ScanState:
         while not self.stop.is_set():
             started = time.monotonic()
             try:
-                paper_strategies.tick(self.read())
+                paper_strategies.tick(self.read(), exclude_reader=True)
             except (sqlite3.Error, OSError, ValueError, KeyError, TypeError) as exc:
                 try:
                     paper_strategies.status_error(f"{type(exc).__name__}: {exc}")
@@ -170,6 +190,41 @@ class ScanState:
                 print(f"Paper result poll unavailable: {type(exc).__name__}: {exc}", flush=True)
             self.stop.wait(max(5, paper_auto_settlement.POLL_SECONDS - (time.monotonic() - started)))
 
+    def record_live_check(self, league, snapshot):
+        # Count both sides before ingestion consumes the observations. A completed
+        # empty pass is still evidence that the worker is checking for wagers.
+        count = len(snapshot.get("adaptive", ()))
+        adaptive_lab.record_snapshot(snapshot)
+        if league not in ("NBA", "CBB", "WCBB", "NFL"):
+            return
+        state = "active"
+        if snapshot.get("warnings") or snapshot.get("status") == "feed_unavailable":
+            state = "limited"
+        elif snapshot.get("waiting_for_feed"):
+            state = "waiting"
+        with self.lock:
+            self.reader_checks[league] = (time.monotonic(), state, count)
+            self.reader_warnings[league] = list(dict.fromkeys(snapshot.get("warnings", [])))
+
+    def live_activity(self):
+        with self.lock:
+            now = time.monotonic()
+            running = self.reader_started is not None and not self.stop.is_set()
+            checks = {}
+            for league in ("NBA", "CBB", "WCBB", "NFL"):
+                check = self.reader_checks.get(league)
+                age = int(now - check[0]) if check else None
+                if not running:
+                    state = "stopped"
+                elif check is None:
+                    state = "starting" if now - self.reader_started < 60 else "stale"
+                else:
+                    state = "stale" if age >= 60 else check[1]
+                checks[league] = dict(state=state, age=age, selections=check[2] if check else 0)
+                if state == "limited":
+                    checks[league]["warnings"] = self.reader_warnings.get(league, [])
+            return checks
+
     def live_loop(self):
         while not self.stop.is_set():
             start = time.monotonic()
@@ -178,7 +233,7 @@ class ScanState:
             except Exception as exc:
                 snapshot = {"updated_utc": None, "coverage": {}, "opportunities": [],
                             "warnings": [f"Live scan unavailable: {type(exc).__name__}"]}
-            adaptive_lab.record_snapshot(snapshot)
+            self.record_live_check("NBA", snapshot)
             with self.lock:
                 self.snapshot = snapshot
             self.stop.wait(max(4, 20 - (time.monotonic() - start)))
@@ -279,11 +334,13 @@ class ScanState:
         while not self.stop.is_set():
             started = time.monotonic()
             try:
-                value = wcbb_anytime.scan(ledger)
+                value = wcbb_anytime.scan(ledger, adaptive=True)
+                self.record_live_check("WCBB", value)
             except Exception as exc:
                 with self.lock:
                     value = {**self.wcbb, "status": "feed_unavailable", "updated_utc": None, "games": [],
                              "warnings": [f"WCBB paper scan unavailable ({type(exc).__name__})."]}
+                self.record_live_check("WCBB", value)
             with self.lock:
                 self.wcbb = value
             self.stop.wait(max(3, 12 - (time.monotonic() - started)))
@@ -462,7 +519,7 @@ class ScanState:
             except Exception as exc:
                 snapshot = {"updated_utc": None, "games": [], "opportunities": [],
                             "warnings": [f"{league.upper()} live scan unavailable: {type(exc).__name__}"]}
-            adaptive_lab.record_snapshot(snapshot)
+            self.record_live_check("CBB" if league == "mbb" else league.upper(), snapshot)
             with self.lock:
                 self.live_sports[league] = snapshot
             self.stop.wait(max(4, 15 - (time.monotonic() - started)))
@@ -487,8 +544,40 @@ scanner = ScanState()
 
 
 @router.get("/inplay", include_in_schema=False)
-def scanner_page():
+def scanner_page(request: Request):
+    if not request.query_params.get("phase") and not request.query_params.get("legacy"):
+        return FileResponse(ROOT / "static" / "reader.html", headers={"Cache-Control": "no-store"})
     return FileResponse(PAGE, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/api/adaptive/reader/activity", dependencies=[Depends(private)])
+def reader_activity():
+    data = scanner.live_activity()
+    data["execution"] = "No active Adaptive executor detected"
+    # Local executor owns this ledger. The web application can only read status.
+    path = adaptive_lab.database_path().with_name("adaptive_us_orders.sqlite3")
+    if path.is_file():
+        from contextlib import closing
+        try:
+            with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=.1)) as db:
+                session = db.execute("SELECT version,beat FROM live_session WHERE id=1").fetchone()
+                unresolved = db.execute("SELECT 1 FROM attempts WHERE state IN ('pending','submitted') LIMIT 1").fetchone()
+                attempts, filled = db.execute(
+                    "SELECT COUNT(*), COUNT(CASE WHEN state='ORDER_STATE_FILLED' THEN 1 END) "
+                    "FROM attempts WHERE version=2"
+                ).fetchone()
+                data["v2_orders"] = {"attempts": attempts, "filled": filled}
+                if session:
+                    age = time.time() - session[1]
+                    data["executor"] = {"version": session[0], "age": int(age) if age >= 0 else None,
+                                        "unconfirmed": bool(unresolved)}
+                    data["execution"] = ("Live automation active" if 0 <= age < 30
+                                         else "Live status unknown") + f" · v{session[0]}"
+                if unresolved:
+                    data["execution"] += " · Real order unconfirmed · check Polymarket US"
+        except sqlite3.Error:
+            data["execution"] = "Live status unavailable"
+    return JSONResponse(data, headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/api/inplay/opportunities")
@@ -624,3 +713,14 @@ def auto_paper_export(request: Request):
     return Response(paper_strategies.csv_export(), media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="parlay_guard_strategy_paper_history.csv"',
                              "Cache-Control": "no-store"})
+
+
+@router.get("/api/adaptive/reader/timing", dependencies=[Depends(private)])
+def reader_timing(version: int, source: str = "real"):
+    from .reader_timing import report
+    if source not in ("real", "paper"):
+        raise HTTPException(400, "Choose real or paper results")
+    try:
+        return JSONResponse(report(version, source), headers={"Cache-Control": "private, no-store"})
+    except sqlite3.Error:
+        raise HTTPException(503, "Timing records unavailable") from None

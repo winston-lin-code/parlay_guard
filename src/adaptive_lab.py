@@ -2,15 +2,17 @@
 
 import json
 import math
+import logging
 import sqlite3
 from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import paper_ev
+from . import paper_ev, reader, paper_strategies
 
 DEFAULT = dict(
+    profile="adaptive",
     start=100.0,
     stake=0.05,
     game_cap=0.10,
@@ -22,6 +24,7 @@ DEFAULT = dict(
     paused=False,
     rules=[dict(action="reverse", side="under")],
     min_ev=0.0,
+    reader=reader.DEFAULTS,
 )
 FIELDS = {"sport", "league", "market_type", "side", "phase"}
 RANGES = {"probability", "price", "ev"}
@@ -32,6 +35,14 @@ def config(values):
     if set(values) - DEFAULT.keys():
         raise ValueError("Unknown setting")
     c = DEFAULT | values
+    reader.validate(c["reader"])
+    if c["profile"] not in ("adaptive", "all_percent_5"):
+        raise ValueError("Unknown profile")
+    if c["profile"] == "all_percent_5" and (
+        c["stake"] != paper_strategies.LEGACY_FIVE["fraction"] or c["min_ev"] != 0
+        or c["daily_cap"] is not None or c["rules"] or any(policy[k] != "enable" for policy in c["reader"].values() for k in reader.KINDS)
+    ):
+        raise ValueError("Switch to Adaptive before changing the legacy percentage, daily limit or selection rules.")
     for k in ("start", "stake", "game_cap", "daily_cap", "min_ev", "pause_drawdown"):
         x = c[k]
         if x is None and k in ("game_cap", "daily_cap", "pause_drawdown"):
@@ -96,7 +107,7 @@ def capture(
 ):
     """Capture modeled, two-outcome CLOB books before the legacy EV filter."""
     rows = []
-    if league not in ("NBA", "CBB") or len(sides) != 2:
+    if league not in reader.LEAGUES or len(sides) != 2:
         return rows
     quotes = []
     for index, (token, label, p) in enumerate(sides):
@@ -133,7 +144,12 @@ def capture(
         bound = constraint(market["question"], market["sportsMarketType"], label)
         if bound and bound[0] == "margin" and "home" in game:
             home, away = game["home"], game["away"]
-            if league == "CBB":
+            if league == "NFL":
+                from .pro_ev_scan import resolve_pro_team
+
+                selected = resolve_pro_team(label, home, away)
+                home, away = home["id"], away["id"]
+            elif league in ("CBB", "WCBB"):
                 from .college_sources import outcome_team
 
                 selected = outcome_team(label, home, away)
@@ -164,8 +180,14 @@ def capture(
                 game_id=f"{league}:{game['espn_id']}",
                 market_id=str(mid),
                 event=event,
+                market_slug=market.get('slug'),
+                line=market.get("line"),
+                start_utc=game["tip"].isoformat() if game.get("tip") else game.get("start_utc"),
                 title=title,
-                sport="Basketball",
+                sport="Football" if league == "NFL" else "Basketball",
+                period=reader.period(league, game.get("period_text") or game.get("period")) if phase == "live" else "Pre",
+                clock=game.get("clock_text") or game.get("clock") or "",
+                half_payout_tie=league == "NFL" and market["sportsMarketType"] == "moneyline",
                 league=league,
                 phase=phase,
                 score=score,
@@ -186,18 +208,34 @@ def capture(
     return rows
 
 
+def database_path():
+    legacy = paper_ev.database_path()
+    path = legacy.with_name("adaptive_lab.sqlite3")
+    if path.resolve() == legacy.resolve():
+        path = legacy.with_name("adaptive_strategy_lab.sqlite3")
+    return path
+
+
 @contextmanager
-def database(path=None):
-    if path is None:
-        legacy = paper_ev.database_path()
-        path = legacy.with_name("adaptive_lab.sqlite3")
-        if path.resolve() == legacy.resolve():
-            path = legacy.with_name("adaptive_strategy_lab.sqlite3")
-    path = Path(path)
+def database(path=None, *, read_only=False):
+    path = database_path() if path is None else Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(path, timeout=30)
     db.row_factory = sqlite3.Row
     try:
+        if read_only:
+            # Existing dashboards need a consistent snapshot, never a reserved write lock.
+            db.execute("BEGIN")
+            tables = {r[0] for r in db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )}
+            if {"settings", "observations", "positions", "reader_stats"} <= tables and db.execute(
+                "SELECT 1 FROM settings LIMIT 1"
+            ).fetchone():
+                db.execute("PRAGMA query_only=ON")
+                yield db
+                return
+            db.rollback()  # First visit still initializes an empty account below.
         db.executescript("""
         CREATE TABLE IF NOT EXISTS settings(version INTEGER PRIMARY KEY, body TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS observations(id INTEGER PRIMARY KEY, token TEXT, detected TEXT,
@@ -210,9 +248,12 @@ def database(path=None):
         side TEXT, stake REAL, price REAL, opened TEXT, grade TEXT, settled TEXT, pnl REAL,
         UNIQUE(game_id,market_id,side));
         """)
+        db.executescript(reader.SCHEMA)
         db.execute("INSERT OR IGNORE INTO settings VALUES(1,?)", (json.dumps(DEFAULT),))
         db.commit()
-        db.execute("BEGIN IMMEDIATE")
+        if read_only:
+            db.execute("PRAGMA query_only=ON")
+        db.execute("BEGIN" if read_only else "BEGIN IMMEDIATE")
         yield db
         db.commit()
     finally:
@@ -232,6 +273,8 @@ def save_settings(values, path=None, expected_version=None):
                 "Settings changed in another session. Refresh before saving."
             )
         c = config(values)
+        if c == old:
+            return
         if (
             c["start"] != old["start"]
             and db.execute("SELECT 1 FROM positions LIMIT 1").fetchone()
@@ -282,8 +325,19 @@ class Account:
     def consider(self, r):
         c = self.c
         cash = self.equity - self.open
-        proposed = self.equity * c["stake"]
+        legacy = c.get("profile") == "all_percent_5"
+        if legacy:
+            proposed, _ = paper_strategies.stake_size(
+                paper_strategies.LEGACY_FIVE,
+                dict(screened_probability=r["screened_probability"], screened_ev=r["ev"], unit_cost=r["price"]),
+                self.equity,
+            )
+        else:
+            proposed = self.equity * c["stake"]
         mode = action(c, r)
+        restriction = None
+        if r.get("reader"):
+            mode, restriction = reader.policy(c, r, mode)
         reverse = mode == "reverse"
         selected = (r.get("opposite") or {}) if reverse else r
         q = selected.get("quote") or {}
@@ -308,6 +362,8 @@ class Account:
             and 1 - self.equity / self.peak >= c["pause_drawdown"]
         ):
             reason = "paused"
+        elif restriction:
+            reason = restriction
         elif mode == "exclude" or r["ev"] <= c["min_ev"]:
             reason = "filter"
         elif not price or not side:
@@ -322,6 +378,8 @@ class Account:
         ):
             reason = "opposing_position"
         limit = min(proposed, cash, q.get("depth", proposed))
+        if legacy:
+            limit = min(limit, self.equity * paper_strategies.OPEN_LIMIT - self.open)
         for cap, used in (
             (c["game_cap"], self.games[game]),
             (c["daily_cap"], self.days[r.get("processed", r["detected"])[:10]]),
@@ -331,6 +389,8 @@ class Account:
         stake = max(0, math.floor(limit * 100 + 1e-8) / 100)
         if reason is None and (stake < 0.01 or stake + 1e-9 < q.get("minimum", 0)):
             reason = "insufficient_cash" if cash < 0.01 else "limit_or_minimum"
+            if legacy and self.equity * paper_strategies.OPEN_LIMIT - self.open < .01:
+                reason = "open_exposure_limit"
         d = dict(
             action=mode,
             bound=bound,
@@ -340,6 +400,7 @@ class Account:
             screened_probability=screened,
             price=price,
             ev=ev,
+            profile=c.get("profile", "adaptive"),
             proposed=proposed,
             stake=0 if reason else stake,
             reason=reason,
@@ -406,16 +467,21 @@ def ingest(rows, path=None, now=None):
         return
     with database(path) as db:
         v, c = settings(db)
-        account = Account(
-            c,
-            [
-                dict(p)
-                for p in db.execute(
-                    """SELECT p.*,json_extract(o.decision,'$.bound') bound,json_extract(o.data,'$.market') market,
-                  json_extract(o.data,'$.market_type') market_type FROM positions p JOIN observations o USING(id) ORDER BY id"""
-                )
-            ],
-        )
+        # Rebuild exposure without depending on optional SQLite JSON functions.
+        positions = []
+        for row in db.execute(
+            """SELECT p.*, o.decision, o.data FROM positions p
+               LEFT JOIN observations o USING(id) ORDER BY p.id"""
+        ):
+            p = dict(row)
+            decision = _metadata(p.pop("decision"))
+            data = _metadata(p.pop("data"))
+            if not decision or not data:
+                raise ValueError("Missing position metadata; cannot verify conflicts")
+            p.update(bound=decision.get("bound"), market=data["market"],
+                     market_type=data["market_type"])
+            positions.append(p)
+        account = Account(c, positions)
         for record in rows:
             check = now or datetime.now(timezone.utc)
             r = record | {"processed": check.isoformat()}
@@ -477,13 +543,22 @@ def ingest(rows, path=None, now=None):
                     ),
                 )
                 account.reserve(p)
+            if r.get("reader"):
+                reader.placed(db, cur.lastrowid, v, r, d)
+        if any(row.get("reader") for row in rows):
+            reader.touch(db)
 
 
 def record_snapshot(snapshot):
-    rows = snapshot.pop("adaptive", [])
+    clean = not snapshot.get("warnings") and snapshot.get("status") != "feed_unavailable"
+    rows = [r | {"reader": True, "clean_pass": clean} for r in snapshot.pop("adaptive", [])]
     try:
         ingest(rows)
     except (sqlite3.Error, OSError, ValueError, KeyError) as exc:
+        if isinstance(exc, sqlite3.Error):
+            logging.getLogger(__name__).exception(
+                "Adaptive ingestion failed [%s]", getattr(exc, "sqlite_errorname", type(exc).__name__)
+            )
         snapshot.setdefault("warnings", []).append(
             f"Adaptive opportunity logging failed: {type(exc).__name__}"
         )
@@ -494,7 +569,7 @@ def settle_finals(path=None, now=None, fetcher=None):
     import requests
 
     now = now or datetime.now(timezone.utc)
-    with database(path) as db:
+    with database(path, read_only=True) as db:
         pending = db.execute(
             "SELECT game_id,data FROM observations WHERE grade IS NULL GROUP BY game_id"
         ).fetchall()
@@ -532,20 +607,23 @@ def grade_game(path, game_id, game, when):
             (game_id,),
         ).fetchall():
             r = json.loads(row["data"])
-            grade, _ = outcome(r, game)
+            tied = (r.get("half_payout_tie") and r["league"] == "NFL"
+                    and r["market_type"] == "moneyline" and game["home_score"] == game["away_score"])
+            grade = "half" if tied else outcome(r, game)[0]
             if grade is None:
                 continue
             if grade == "void":
                 grade = "push"
+            r.update(final_home_score=game["home_score"], final_away_score=game["away_score"])
             db.execute(
-                """UPDATE observations SET grade=?,settled=?,data=json_set(data,'$.final_home_score',?,'$.final_away_score',?) WHERE id=?""",
-                (grade, when, game["home_score"], game["away_score"], row["id"]),
+                "UPDATE observations SET grade=?,settled=?,data=? WHERE id=?",
+                (grade, when, json.dumps(r), row["id"]),
             )
             p = db.execute(
                 "SELECT * FROM positions WHERE id=?", (row["id"],)
             ).fetchone()
             if p:
-                result, _ = outcome(r | {"side": p["side"]}, game)
+                result = "half" if tied else outcome(r | {"side": p["side"]}, game)[0]
                 if result == "void":
                     result = "push"
                 if result:
@@ -553,27 +631,102 @@ def grade_game(path, game_id, game, when):
                         "UPDATE positions SET grade=?,settled=?,pnl=? WHERE id=?",
                         (result, when, payout(p, result), row["id"]),
                     )
+                    reader.settled(db, row["id"])
 
 
-def rows(path=None):
-    with database(path) as db:
+def strategy_start(db, version, current):
+    """Only join consecutive identical configurations, ignoring manual pause."""
+    first = version
+    for row in db.execute(
+        "SELECT version, body FROM settings WHERE version < ? ORDER BY version DESC",
+        (version,),
+    ):
+        try:
+            body = json.loads(row["body"])
+        except (ValueError, TypeError):
+            break  # Never merge strategies across an unreadable version.
+        if not isinstance(body, dict):
+            break
+        prior = DEFAULT | body
+        if (prior | {"paused": current["paused"]}) != current:
+            break
+        first = row["version"]
+    return first
+
+
+def _metadata(raw):
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def rows(path=None, *, activity=None, include_counts=True):
+    with database(path, read_only=True) as db:
         v, c = settings(db)
-        positions = [
-            dict(x)
-            for x in db.execute(
-                """SELECT p.*,json_extract(o.decision,'$.bound') bound,json_extract(o.data,'$.market') market,json_extract(o.data,'$.league') league,
-        json_extract(o.data,'$.market_type') market_type,json_extract(o.data,'$.title') title,
-        json_extract(o.data,'$.side') original_side,json_extract(o.decision,'$.signal') signal,
-        json_extract(o.decision,'$.ev') selected_ev,o.version
-        FROM positions p JOIN observations o USING(id) ORDER BY p.id"""
+        positions = []
+        incomplete = 0
+        for row in db.execute(
+            """SELECT p.*, o.version, o.data AS metadata, o.decision AS decision
+               FROM positions p LEFT JOIN observations o USING(id) ORDER BY p.id"""
+        ):
+            # A bad optional label must not remove a stake from account totals.
+            pos = dict(row)
+            data = _metadata(pos.pop("metadata"))
+            decision = _metadata(pos.pop("decision"))
+            if not data or not decision:
+                incomplete += 1
+            for key in ("market", "league", "event", "market_slug", "market_type", "title"):
+                pos[key] = data.get(key)
+            pos.update(
+                title=data.get("title") or pos["game_id"],
+                market=data.get("market") or pos["market_id"],
+                original_side=data.get("side"),
+                bound=json.dumps(decision["bound"]) if decision.get("bound") else None,
+                signal=decision.get("signal"),
+                selected_ev=decision.get("ev"),
             )
-        ]
-        reasons = dict(
-            db.execute(
-                """SELECT json_extract(decision,'$.reason'),count(*) FROM observations
-        WHERE json_extract(decision,'$.reason') IS NOT NULL GROUP BY 1"""
-            ).fetchall()
-        )
+            positions.append(pos)
+        if activity is not None:
+            first = strategy_start(db, v, c)
+            activity.update(first_version=first)
+            if incomplete:
+                activity["incomplete_positions"] = incomplete
+            if not include_counts:
+                activity["through"] = db.execute(
+                    "SELECT coalesce(max(id),0) FROM observations"
+                ).fetchone()[0]
+        if not include_counts:
+            return v, c, positions, None
+        if activity is not None:
+            detected = db.execute(
+                "SELECT count(*) FROM observations WHERE version BETWEEN ? AND ?",
+                (first, v),
+            ).fetchone()[0]
+            activity.update(first_version=first, detected=detected)
+        # Group in SQLite on the normal path. Keep damaged audit records separate
+        # from rejected opportunities, including on SQLite builds without JSON1.
+        try:
+            counts = dict(db.execute(
+                """SELECT CASE WHEN json_valid(decision)
+                          THEN json_extract(decision,'$.reason') ELSE ? END AS reason,
+                          count(*) FROM observations GROUP BY 1""",
+                ("__invalid__",),
+            ))
+        except sqlite3.OperationalError as exc:
+            if "no such function" not in str(exc):
+                raise
+            counts = Counter()
+            for row in db.execute("SELECT decision FROM observations"):
+                d = _metadata(row[0])
+                reason = d.get("reason") if d else "__invalid__"
+                counts[reason if isinstance(reason, str) else None] += 1
+        invalid = counts.pop("__invalid__", 0)
+        counts.pop(None, None)
+        reasons = dict(counts)
+        if activity is not None and (incomplete or invalid):
+            activity.update(incomplete_positions=incomplete, invalid_decisions=invalid)
     return v, c, positions, reasons
 
 
@@ -603,3 +756,5 @@ def confirm_void(game_id, market_id, evidence, path=None):
             "UPDATE positions SET grade='void',settled=?,pnl=0 WHERE game_id=? AND market_id=? AND grade IS NULL",
             (now, *keys),
         )
+        for row in db.execute("SELECT id FROM positions WHERE game_id=? AND market_id=? AND grade='void'", keys).fetchall():
+            reader.settled(db, row["id"])

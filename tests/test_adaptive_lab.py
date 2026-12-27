@@ -330,3 +330,175 @@ def test_spread_reference_alias_uses_verified_outcome_order():
     )
     assert pair[0]["bound"] == ("margin", "home", 3.5)
     assert pair[1]["bound"] == ("margin", "away", -3.5)
+
+
+def test_position_links_and_log_versions(tmp_path, monkeypatch):
+    monkeypatch.setenv("PG_PAPER_EV_DB", str(tmp_path / "paper.sqlite"))
+    original = rows()
+    lab.ingest(original, now=NOW)
+    lab.save_settings({"stake": 0.04})
+    placed = NOW + timedelta(seconds=3)
+    current = rows("m2", "2")
+    for r in current:
+        r["market_slug"] = "nba-ny-gs-2026-12-23-total-210pt5"
+    lab.ingest(current, now=placed)
+    summary = adaptive_api.summary()
+    old, new = summary["positions"]
+    assert old["event"] == original[0]["event"] and old["market_slug"] is None
+    assert new["market_slug"] == current[0]["market_slug"]
+    assert new["opened"] == placed.isoformat()
+    assert old["version"] < new["version"] == summary["version"]
+    active = adaptive_api.logs(version=summary["version"])
+    assert len(active) == 2 and len(adaptive_api.logs()) == 4
+    assert all(r["version"] == summary["version"] for r in active)
+
+
+def test_active_strategy_preserves_wagers_across_pause_and_repeat_save(tmp_path, monkeypatch):
+    monkeypatch.setenv("PG_PAPER_EV_DB", str(tmp_path / "old.sqlite"))
+    lab.ingest(rows(), now=NOW)
+    lab.save_settings(lab.DEFAULT)
+    assert adaptive_api.summary()["version"] == 1
+    lab.save_settings({"paused": True})
+    lab.save_settings({"paused": False})
+    summary = adaptive_api.summary()
+    assert summary["version"] == 3
+    assert summary["activity"] == {"first_version": 1, "detected": 2}
+    assert len(adaptive_api.logs(version=3, first=1)) == 2
+    lab.save_settings({"stake": 0.04})
+    lab.save_settings({"stake": 0.05})
+    summary = adaptive_api.summary()
+    assert summary["activity"] == {"first_version": 5, "detected": 0}
+    assert len(summary["positions"]) == 1
+    assert summary["positions"][0]["version"] == 1
+
+
+def test_dashboard_snapshot_during_writer(tmp_path, monkeypatch):
+    monkeypatch.setenv("PG_PAPER_EV_DB", str(tmp_path / "paper.sqlite"))
+    lab.ingest(rows(), now=NOW)
+    connect = sqlite3.connect
+    with lab.database() as writer:
+        writer.execute("UPDATE positions SET stake=1")
+        monkeypatch.setattr(sqlite3, "connect", lambda path, **kw: connect(path, timeout=0.1))
+        assert adaptive_api.summary()["positions"][0]["stake"] == 5
+        assert len(adaptive_api.logs()) == 2
+        with lab.database(read_only=True) as reader:
+            with pytest.raises(sqlite3.OperationalError):
+                reader.execute("DELETE FROM positions")
+
+
+def test_dashboard_survives_invalid_audit_json(tmp_path, monkeypatch):
+    monkeypatch.setenv("PG_PAPER_EV_DB", str(tmp_path / "paper.sqlite"))
+    monkeypatch.setenv("PG_PAPER_EV_TOKEN", "test-token")
+    lab.ingest(rows(), now=NOW)
+    before = adaptive_api.summary()["metrics"]
+    with lab.database() as db:
+        db.execute("UPDATE observations SET data='bad', decision='{' WHERE id IN (SELECT id FROM positions)")
+    app = FastAPI()
+    app.include_router(adaptive_api.router)
+    client = TestClient(app, headers={"x-paper-key": "test-token"})
+    response = client.get("/api/adaptive")
+    assert response.status_code == 200
+    result = response.json()
+    assert result["metrics"]["cash"] == before["cash"]
+    assert result["positions"][0]["stake"] == 5
+    assert result["activity"]["invalid_decisions"] == 1
+    assert result["rejected"] == {"filter": 1}
+
+
+def test_pending_poll_reads_during_writer(tmp_path, monkeypatch):
+    from src import paper_auto_settlement as results
+
+    path = tmp_path / "lab"
+    lab.ingest(rows(), path, NOW)
+    connect = sqlite3.connect
+    calls = []
+    monkeypatch.setattr(results, "fetch_results", lambda *a, **kw: calls.append(a) or [])
+    with lab.database(path) as db:
+        db.execute("UPDATE observations SET grade='void'")
+        monkeypatch.setattr(sqlite3, "connect", lambda path, **kw: connect(path, timeout=0.1))
+        lab.settle_finals(path, NOW)
+    assert calls
+
+
+def test_ingest_and_grade_without_sqlite_json(tmp_path, monkeypatch):
+    path = tmp_path / "lab"
+    connect = sqlite3.connect
+
+    def limited(*args, **kwargs):
+        db = connect(*args, **kwargs)
+        db.create_function("json_extract", 2, None)
+        db.create_function("json_set", 5, None)
+        return db
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sqlite3, "connect", limited)
+        lab.ingest(rows(), path, NOW)
+        lab.ingest(rows("m2", "2"), path, NOW)
+        lab.grade_game(path, "NBA:1", final(211), NOW.isoformat())
+        lab.grade_game(path, "NBA:1", final(210), NOW.isoformat())
+    wagers = lab.rows(path)[2]
+    assert [p["grade"] for p in wagers] == ["win", None]
+    with lab.database(path, read_only=True) as db:
+        record = json.loads(db.execute("SELECT data FROM observations WHERE id=1").fetchone()[0])
+        assert record["final_home_score"] == 100 and record["final_away_score"] == 111
+        assert record["event"] == rows()[0]["event"]
+
+
+def test_quick_overview_and_deferred_data(tmp_path, monkeypatch):
+    monkeypatch.setenv("PG_PAPER_EV_DB", str(tmp_path / "paper.sqlite"))
+    monkeypatch.setenv("PG_PAPER_EV_TOKEN", "test-token")
+    app = FastAPI()
+    app.include_router(adaptive_api.router)
+    client = TestClient(app)
+    for route in ("?quick=true", "/positions", "/activity?through=1&first=1&version=1"):
+        assert client.get("/api/adaptive" + route).status_code == 403
+    client.headers.update({"x-paper-key": "test-token"})
+    lab.ingest(rows(), now=NOW)
+    lab.grade_game(None, "NBA:1", final(211), NOW.isoformat())
+    full = client.get("/api/adaptive").json()
+    quick = client.get("/api/adaptive?quick=true").json()
+    assert quick["metrics"] == full["metrics"]
+    assert quick["positions"] is None and quick["rejected"] is None
+    assert client.get("/api/adaptive/positions").json()["positions"] == full["positions"]
+    lab.ingest(rows("m2", "2"), now=NOW)
+    counts = client.get("/api/adaptive/activity", params={
+        "through": quick["activity"]["through"],
+        "first": quick["activity"]["first_version"],
+        "version": quick["version"],
+    }).json()
+    assert counts["rejected"] == full["rejected"]
+    assert counts["detected"] == full["activity"]["detected"]
+
+
+def test_private_overview_snapshot(tmp_path, monkeypatch):
+    monkeypatch.setenv("PG_PAPER_EV_DB", str(tmp_path / "paper.sqlite"))
+    monkeypatch.setenv("PG_PAPER_EV_TOKEN", "private-test-key")
+    monkeypatch.delenv("PG_PAPER_EV_NO_AUTH", raising=False)
+    app = FastAPI()
+    app.include_router(adaptive_api.router)
+    client = TestClient(app)
+    headers = {"x-paper-key": "private-test-key"}
+    lab.ingest(rows(), now=NOW)
+    adaptive_api.warm_overview()
+    snapshot = adaptive_api._snapshot_path()
+    assert snapshot.exists()
+    assert "private-test-key" not in snapshot.read_text()
+    assert "positions" not in snapshot.read_text()
+    assert "rules" not in snapshot.read_text()
+    assert client.get("/api/adaptive/preview").status_code == 403
+    assert 'id="preview"' not in client.get("/adaptive-lab").text
+    page = client.get("/adaptive-lab", headers=headers)
+    assert "no-store" in page.headers["cache-control"]
+    assert 'id="preview"' in page.text
+    assert client.get("/api/adaptive/preview", headers=headers).json()["metrics"]["cash"] == 95
+    lab.grade_game(None, "NBA:1", final(211), NOW.isoformat())
+    live = client.get("/api/adaptive?quick=true", headers=headers).json()
+    assert adaptive_api._snapshot()["metrics"]["cash"] == live["metrics"]["cash"]
+    stale = json.loads(snapshot.read_text())
+    stale["as_of"] -= 86401
+    snapshot.write_text(json.dumps(stale))
+    assert adaptive_api._snapshot() is None
+    snapshot.write_text("broken")
+    assert 'id="preview"' not in client.get("/adaptive-lab", headers=headers).text
+    assert client.get("/api/adaptive?quick=true", headers=headers).status_code == 200
+    assert adaptive_api._snapshot() is not None
