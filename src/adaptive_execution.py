@@ -59,9 +59,14 @@ def settings(db):
 
 
 def wallet(exchange, event=None, *, store=None):
-    (usd,) = (
-        b for b in exchange.account.balances()["balances"] if b["currency"] == "USD"
-    )
+    try:
+        balances = exchange.account.balances()["balances"]
+        rows = [b for b in balances if b["currency"] == "USD"]
+    except (ValueError, TypeError, KeyError):
+        raise Halt("Could not read the exchange balance response. Check account status.") from None
+    if len(rows) != 1:
+        raise Halt(f"Expected one USD balance, received {len(rows)}. Check account status.")
+    usd = rows[0]
     cash = D(usd["buyingPower"])
     require(
         cash > 0 and D(usd["openOrders"]) == 0, "No cash or outstanding exchange orders"
@@ -539,6 +544,33 @@ def watch(store, exchange, approved, cursor, armed_at, live, beat):
         time.sleep(1)
 
 
+def credential_factory(path):
+    # Never print the exception from file parsing or the SDK.
+    try:
+        if not path.is_file():
+            raise Halt("Credential file not found. Check --env-file and the .env extension.")
+        return live_client(path)
+    except (OSError, UnicodeError):
+        raise Halt("Cannot read credential file. Check permissions and UTF-8 encoding.") from None
+    except ValueError as exc:
+        if str(exc) == "Invalid Polymarket US secret key format.":
+            raise Halt("Invalid POLYMARKET_US_SECRET_KEY format. Check the Base64 value locally.") from None
+        raise Halt(
+            "Invalid credential file. Provide POLYMARKET_US_KEY_ID and POLYMARKET_US_SECRET_KEY "
+            "once each with nonempty values and matching quotes."
+        ) from None
+    except ImportError:
+        raise Halt("Cannot import polymarket_us in this Python environment.") from None
+
+
+def open_exchange(path):
+    factory = credential_factory(path)
+    try:
+        return factory()
+    except ValueError:
+        raise Halt("Exchange client initialization failed. Check the SDK and credential format.") from None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -557,11 +589,21 @@ def main():
         choices=("adaptive", "all_percent_5"),
         help="Refuse to start if the saved reader profile differs",
     )
+    parser.add_argument(
+        "--check-config", action="store_true",
+        help="Check local credential file format only, without opening an exchange session",
+    )
     args = parser.parse_args()
+    if args.check_config and args.live:
+        parser.error("--check-config cannot be combined with --live")
     if args.env_file.resolve().is_relative_to(Path(__file__).resolve().parents[1]):
         parser.error("Store credentials outside this project")
     try:
-        run(lambda: live_client(args.env_file)(), args.live, args.require_profile)
+        if args.check_config:
+            credential_factory(args.env_file)
+            print("Local credential format OK. Exchange authentication was not tested.")
+            return
+        run(lambda: open_exchange(args.env_file), args.live, args.require_profile)
     except KeyboardInterrupt:
         print("Stopped. Check any submitted or unresolved orders at the exchange.")
     except (Halt, Skip) as exc:

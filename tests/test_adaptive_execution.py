@@ -236,6 +236,7 @@ def test_only_new_signals_and_no_remote_reconfiguration(session):
 
 
 def test_preview_only_is_default(monkeypatch, tmp_path):
+    (tmp_path / "private.env").touch()
     monkeypatch.setattr(
         ex.sys, "argv", ["pg", "--env-file", str(tmp_path / "private.env")]
     )
@@ -415,3 +416,38 @@ def test_real_status_separates_attempts_and_fills(session):
             assert data["v2_orders"] == {"attempts": 3, "filled": 1}
             assert "Live automation active" in data["execution"]
             assert "unconfirmed" in data["execution"]
+
+
+def test_local_check_never_opens_exchange(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "local.env"
+    path.touch()
+    factory = Mock()
+    monkeypatch.setattr(ex, "live_client", lambda path: factory)
+    monkeypatch.setattr(ex.sys, "argv", ["pg", "--env-file", str(path), "--check-config"])
+    ex.main()
+    factory.assert_not_called()
+    assert "format OK" in capsys.readouterr().out
+    monkeypatch.setattr(ex.sys, "argv", ex.sys.argv + ["--live"])
+    with pytest.raises(SystemExit) as error:
+        ex.main()
+    assert error.value.code == 2
+    factory.assert_not_called()
+
+
+def test_missing_file_and_redacted_errors(tmp_path, monkeypatch):
+    path = tmp_path / "missing.env"
+    with pytest.raises(ex.Halt, match="not found"):
+        ex.credential_factory(path)
+    path.touch()
+    monkeypatch.setattr(ex, "live_client", Mock(side_effect=ValueError("private marker")))
+    with pytest.raises(ex.Halt, match="Invalid credential file") as error:
+        ex.credential_factory(path)
+    assert "private marker" not in str(error.value)
+
+
+@pytest.mark.parametrize("count", [0, 2])
+def test_usd_count_diagnostic(count):
+    exchange = Mock()
+    exchange.account.balances.return_value = {"balances": [{"currency": "USD"}] * count}
+    with pytest.raises(ex.Halt, match=f"received {count}"):
+        ex.wallet(exchange)
